@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime
+from datetime import datetime, timezone
 import glob
 import json
 import os
@@ -134,7 +134,7 @@ def main() -> None:
         cfg = yaml.safe_load(f)
 
     stage = str(cfg.get("stage", "stage0_smoke"))
-    run_id = args.run_id or f"{stage}_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}"
+    run_id = args.run_id or f"{stage}_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}"
 
     if args.max_iterations is not None:
         cfg["ppo"]["max_iterations"] = int(args.max_iterations)

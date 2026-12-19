@@ -26,16 +26,13 @@ def _generate_l_hurdle_urdf(
     height_m: float,
     width_m: float,
     mass_kg: float,
-) -> str:
+) -> Tuple[str, float]:
     """Generate a single-rigid-body L-shaped hurdle URDF that tips forward (+X) on contact.
 
-    Geometry convention (runner approaches from -X toward +X):
-      - Two horizontal base feet lie along [-foot_len, 0] on the ground (facing oncoming runner).
-      - Two vertical uprights stand at x = 0, y = +/- (width/2 - post_w/2).
-      - Top crossbar spans y in [-width/2, +width/2] at x = 0, z = height - bar_h/2.
-    Because the feet extend toward -X and the uprights sit at the front edge x = 0,
-    any forward (+X) impact on the crossbar creates a tipping moment around x = 0
-    and cleanly knocks the hurdle forward.
+    Returns:
+      (urdf_path, target_rho): path to generated URDF and uniform density (kg/m^3)
+      matching `mass_kg` across the 5 box primitives so Genesis can recompute
+      geometrically exact inertia without dubious-inertia warnings.
     """
     h = max(float(height_m), 0.03)
     w = max(float(width_m), 0.40)
@@ -58,15 +55,16 @@ def _generate_l_hurdle_urdf(
     post_cz = foot_h + post_h * 0.5
     bar_cz = h - bar_h * 0.5
 
-    # Center of mass slightly behind x = 0 for upright static stability,
-    # while still tipping forward easily under leg contact.
-    com_x = -0.28 * foot_len
-    com_z = 0.32 * h
+    box_specs = [
+        ("foot_left", foot_cx, half_y, foot_cz, foot_len, foot_w, foot_h, "0.18 0.20 0.24 1.0"),
+        ("foot_right", foot_cx, -half_y, foot_cz, foot_len, foot_w, foot_h, "0.18 0.20 0.24 1.0"),
+        ("post_left", 0.0, half_y, post_cz, post_d, post_w, post_h, "0.85 0.87 0.90 1.0"),
+        ("post_right", 0.0, -half_y, post_cz, post_d, post_w, post_h, "0.85 0.87 0.90 1.0"),
+        ("crossbar", 0.0, 0.0, bar_cz, bar_d, w, bar_h, "0.98 0.98 0.98 1.0"),
+    ]
 
-    # Approximate rigid-body inertia tensor (positive definite)
-    ixx = m * (w * w + h * h) / 12.0 + 1e-4
-    iyy = m * (foot_len * foot_len + h * h) / 12.0 + 1e-4
-    izz = m * (foot_len * foot_len + w * w) / 12.0 + 1e-4
+    total_volume = sum(sx * sy * sz for _, _, _, _, sx, sy, sz, _ in box_specs)
+    target_rho = m / max(total_volume, 1e-6)
 
     def _box_xml(name: str, cx: float, cy: float, cz: float, sx: float, sy: float, sz: float, rgba: str) -> str:
         return f"""
@@ -80,22 +78,11 @@ def _generate_l_hurdle_urdf(
       <geometry><box size="{sx:.5f} {sy:.5f} {sz:.5f}"/></geometry>
     </collision>"""
 
-    parts = [
-        _box_xml("foot_left", foot_cx, half_y, foot_cz, foot_len, foot_w, foot_h, "0.18 0.20 0.24 1.0"),
-        _box_xml("foot_right", foot_cx, -half_y, foot_cz, foot_len, foot_w, foot_h, "0.18 0.20 0.24 1.0"),
-        _box_xml("post_left", 0.0, half_y, post_cz, post_d, post_w, post_h, "0.85 0.87 0.90 1.0"),
-        _box_xml("post_right", 0.0, -half_y, post_cz, post_d, post_w, post_h, "0.85 0.87 0.90 1.0"),
-        _box_xml("crossbar", 0.0, 0.0, bar_cz, bar_d, w, bar_h, "0.98 0.98 0.98 1.0"),
-    ]
+    parts = [_box_xml(*spec) for spec in box_specs]
 
     urdf_xml = f"""<?xml version="1.0"?>
 <robot name="l_hurdle">
   <link name="hurdle_base">
-    <inertial>
-      <origin xyz="{com_x:.5f} 0.0 {com_z:.5f}" rpy="0 0 0"/>
-      <mass value="{m:.5f}"/>
-      <inertia ixx="{ixx:.6f}" ixy="0.0" ixz="0.0" iyy="{iyy:.6f}" iyz="0.0" izz="{izz:.6f}"/>
-    </inertial>
     {''.join(parts)}
   </link>
 </robot>
@@ -107,7 +94,7 @@ def _generate_l_hurdle_urdf(
     urdf_path = os.path.join(cache_dir, fname)
     with open(urdf_path, "w", encoding="utf-8") as f:
         f.write(urdf_xml)
-    return urdf_path
+    return urdf_path, target_rho
 
 
 def build_track(scene: gs.Scene, track_cfg: Dict[str, Any]) -> TrackArtifacts:
@@ -189,11 +176,12 @@ def build_track(scene: gs.Scene, track_cfg: Dict[str, Any]) -> TrackArtifacts:
     hurdle_init_positions: List[Tuple[float, float, float]] = []
 
     if hurdle_positions and hurdle_height > 0.0:
-        urdf_path = _generate_l_hurdle_urdf(
+        urdf_path, target_rho = _generate_l_hurdle_urdf(
             height_m=hurdle_height,
             width_m=hurdle_width,
             mass_kg=hurdle_mass,
         )
+        hurdle_material = gs.materials.Rigid(rho=target_rho)
         for x_pos in hurdle_positions:
             init_pos = (float(x_pos), 0.0, 0.002)
             entity = scene.add_entity(
@@ -201,7 +189,9 @@ def build_track(scene: gs.Scene, track_cfg: Dict[str, Any]) -> TrackArtifacts:
                     file=urdf_path,
                     pos=init_pos,
                     fixed=False,
+                    recompute_inertia=True,
                 ),
+                material=hurdle_material,
             )
             hurdle_entities.append(entity)
             hurdle_init_positions.append(init_pos)
