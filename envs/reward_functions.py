@@ -23,7 +23,8 @@ EVENT_REWARD_NAMES = frozenset(
 
 def reward_tracking_lin_vel_x(env: HurdleEnv) -> torch.Tensor:
     err = env.commands[:, 0] - env.base_lin_vel[:, 0]
-    return torch.exp(-(err * err) / 0.25)
+    sigma = float(getattr(env, "tracking_sigma", 1.0))
+    return torch.exp(-(err * err) / sigma)
 
 
 def reward_forward_progress(env: HurdleEnv) -> torch.Tensor:
@@ -32,13 +33,15 @@ def reward_forward_progress(env: HurdleEnv) -> torch.Tensor:
 
 
 def reward_tracking_lin_vel_y(env: HurdleEnv) -> torch.Tensor:
+    """Squared lateral velocity deviation from 0 (use negative weight as penalty)."""
     err = env.commands[:, 1] - env.base_lin_vel[:, 1]
-    return torch.exp(-(err * err) / 0.25)
+    return err * err
 
 
 def reward_tracking_ang_vel_z(env: HurdleEnv) -> torch.Tensor:
+    """Squared yaw-rate deviation from 0 (use negative weight as penalty)."""
     err = env.commands[:, 2] - env.base_ang_vel[:, 2]
-    return torch.exp(-(err * err) / 0.25)
+    return err * err
 
 
 def reward_base_height(env: HurdleEnv) -> torch.Tensor:

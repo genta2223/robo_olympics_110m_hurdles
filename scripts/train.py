@@ -81,16 +81,26 @@ class HistoryOnPolicyRunner(OnPolicyRunner):
 
     def log(self, locs: Dict[str, Any], width: int = 80, pad: int = 35) -> None:
         super().log(locs, width=width, pad=pad)
-        rewbuffer = locs.get("rewbuffer", [])
-        lenbuffer = locs.get("lenbuffer", [])
+        if hasattr(self.env, "get_episode_stats"):
+            stats = self.env.get_episode_stats()
+            mean_reward = float(stats["mean_reward"])
+            mean_ep_len = float(stats["mean_episode_length"])
+        else:
+            rewbuffer = locs.get("rewbuffer")
+            lenbuffer = locs.get("lenbuffer")
+            mean_reward = float(statistics.mean(rewbuffer)) if rewbuffer else 0.0
+            mean_ep_len = float(statistics.mean(lenbuffer)) if lenbuffer else 0.0
+
         entry = {
             "iteration": int(locs.get("it", len(self.history))),
-            "mean_reward": float(statistics.mean(rewbuffer)) if len(rewbuffer) > 0 else 0.0,
-            "mean_episode_length": float(statistics.mean(lenbuffer)) if len(lenbuffer) > 0 else 0.0,
+            "mean_reward": mean_reward,
+            "mean_episode_length": mean_ep_len,
             "value_loss": float(locs.get("mean_value_loss", 0.0)),
             "surrogate_loss": float(locs.get("mean_surrogate_loss", 0.0)),
         }
         self.history.append(entry)
+        if len(self.history) % 10 == 0:
+            self.save_history()
 
     def save_history(self) -> None:
         os.makedirs(os.path.dirname(self.history_path), exist_ok=True)

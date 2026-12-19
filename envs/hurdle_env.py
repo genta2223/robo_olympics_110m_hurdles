@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections import deque
 import math
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Deque, Dict, List, Optional, Tuple
 
 import genesis as gs
 import numpy as np
@@ -110,7 +111,9 @@ class HurdleEnv:
         self.kp = float(env_cfg.get("kp", 20.0))
         self.kv = float(env_cfg.get("kv", 0.5))
         self.target_vx = float(env_cfg.get("target_vx", 1.5))
+        self.tracking_sigma = float(env_cfg.get("tracking_sigma", 1.0))
         self.base_height_target = float(env_cfg.get("base_height_target", 0.32))
+        self.start_x = float(env_cfg.get("start_x", -0.45))
 
         self.term_pitch_rad = math.radians(float(env_cfg.get("termination_pitch_deg", 60.0)))
         self.term_roll_rad = math.radians(float(env_cfg.get("termination_roll_deg", 60.0)))
@@ -139,13 +142,13 @@ class HurdleEnv:
         self.num_hurdles = len(self.track.hurdle_entities)
         self.finish_line_x = self.track.finish_line_x
 
-        # Load Unitree Go2 robot
-        self.base_init_pos = torch.tensor([0.0, 0.0, 0.42], device=self.device, dtype=torch.float32)
+        # Load Unitree Go2 robot behind the white start line (x = 0.0)
+        self.base_init_pos = torch.tensor([self.start_x, 0.0, 0.42], device=self.device, dtype=torch.float32)
         self.base_init_quat = torch.tensor([1.0, 0.0, 0.0, 0.0], device=self.device, dtype=torch.float32)
         self.robot = self.scene.add_entity(
             morph=gs.morphs.URDF(
                 file="urdf/go2/urdf/go2.urdf",
-                pos=(0.0, 0.0, 0.42),
+                pos=(self.start_x, 0.0, 0.42),
                 quat=(1.0, 0.0, 0.0, 0.0),
             )
         )
@@ -226,11 +229,14 @@ class HurdleEnv:
         self.fell_buf = torch.zeros(self.num_envs, device=self.device, dtype=torch.bool)
         self.time_out_buf = torch.zeros(self.num_envs, device=self.device, dtype=torch.bool)
 
-        # Episode reward logging for RSL-RL
+        # Episode reward logging for RSL-RL and learning curve history
         self.episode_sums: Dict[str, torch.Tensor] = {
             name: torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
             for name in self.reward_weights.keys()
         }
+        self.cur_episode_reward = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
+        self.completed_ep_rewards: Deque[float] = deque(maxlen=256)
+        self.completed_ep_lengths: Deque[float] = deque(maxlen=256)
         self.extras: Dict[str, Any] = {"observations": {}}
 
         self.reset()
@@ -376,6 +382,7 @@ class HurdleEnv:
         self.newly_cleared_count[envs_idx] = 0
 
         # Log episode reward breakdown for RSL-RL
+        self.cur_episode_reward[envs_idx] = 0.0
         log_dict: Dict[str, float] = {}
         for name, buf in self.episode_sums.items():
             log_dict[f"rew_{name}"] = float(torch.mean(buf[envs_idx]).item())
@@ -430,6 +437,7 @@ class HurdleEnv:
 
         # Compute modular rewards
         self.rew_buf[:], term_values = compute_rewards(self, self.reward_weights)
+        self.cur_episode_reward += self.rew_buf
         for name, val in term_values.items():
             if name in self.episode_sums:
                 self.episode_sums[name] += val
@@ -437,14 +445,33 @@ class HurdleEnv:
         # Populate RSL-RL extras (timeouts flag prevents improper value bootstrapping penalty)
         self.extras["time_outs"] = self.time_out_buf.to(dtype=torch.float32)
 
+        # Record completed episode stats before auto-reset wipes buffers
+        reset_ids = torch.nonzero(self.reset_buf, as_tuple=False).flatten()
+        if len(reset_ids) > 0:
+            done_rews = self.cur_episode_reward[reset_ids].detach().cpu().tolist()
+            done_lens = self.episode_length_buf[reset_ids].detach().cpu().tolist()
+            self.completed_ep_rewards.extend(float(r) for r in done_rews)
+            self.completed_ep_lengths.extend(float(l) for l in done_lens)
+
         # Auto-reset terminated envs (disabled during evaluation to inspect final state)
-        if self.auto_reset:
-            reset_ids = torch.nonzero(self.reset_buf, as_tuple=False).flatten()
-            if len(reset_ids) > 0:
-                self.reset_idx(reset_ids)
+        if self.auto_reset and len(reset_ids) > 0:
+            self.reset_idx(reset_ids)
 
         self._compute_observations()
         return self.obs_buf, self.rew_buf, self.reset_buf, self.extras
+
+    def get_episode_stats(self) -> Dict[str, float]:
+        """Return recent completed-episode mean reward and length (with active fallback)."""
+        if len(self.completed_ep_rewards) > 0:
+            mean_rew = sum(self.completed_ep_rewards) / len(self.completed_ep_rewards)
+            mean_len = sum(self.completed_ep_lengths) / len(self.completed_ep_lengths)
+        else:
+            mean_rew = float(torch.mean(self.cur_episode_reward).item())
+            mean_len = float(torch.mean(self.episode_length_buf.to(dtype=torch.float32)).item())
+        return {
+            "mean_reward": float(mean_rew),
+            "mean_episode_length": float(mean_len),
+        }
 
     def update_tracking_camera(self, env_idx: int = 0) -> None:
         """Move the side-tracking camera to follow the robot along the track."""
