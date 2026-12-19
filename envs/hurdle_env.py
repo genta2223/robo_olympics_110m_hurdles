@@ -430,6 +430,7 @@ class HurdleEnv:
         self.newly_missed_crossing = torch.zeros(self.num_envs, device=self.device, dtype=torch.long)
 
         self.in_jump_phase = torch.zeros(self.num_envs, device=self.device, dtype=torch.bool)
+        self.diagnostic_presented_x: Optional[torch.Tensor] = None
         self.phase_scales: Dict[str, torch.Tensor] = {
             name: torch.ones(self.num_envs, device=self.device, dtype=torch.float32)
             for name in PHASE_RELAXED_REWARDS
@@ -649,14 +650,6 @@ class HurdleEnv:
             ).sum(dim=1)
             self.newly_foot_clearance_score += weighted_quality
 
-            # HIGH-02: One-shot foot_worst_margin reward once all 4 feet have crossed the bar
-            all_4_crossed = self.hurdle_foot_clear_rewarded[:, h_idx].all(dim=1)
-            worst_margin_trigger = all_4_crossed & shaping_active & (~self.hurdle_worst_margin_rewarded[:, h_idx])
-            self.hurdle_worst_margin_rewarded[:, h_idx] |= worst_margin_trigger
-            worst_margin = self.hurdle_foot_cross_clearance[:, h_idx].amin(dim=1)
-            worst_score = torch.sigmoid((worst_margin - self.target_foot_clearance_m) / 0.012)
-            self.newly_foot_worst_margin_score += worst_margin_trigger.to(dtype=torch.float32) * worst_score
-
             # Strict geometric foot pass still requires active (no contact/knockdown) & clearance >= 0.015m
             valid_foot_cross = crossed & in_y_bounds & (clearance >= self.min_foot_clearance_m) & active.unsqueeze(1)
             self.hurdle_foot_passed[:, h_idx] |= valid_foot_cross
@@ -777,6 +770,13 @@ class HurdleEnv:
             geom_pass_now = active & all_feet_passed & all_feet_clear_x
             self.hurdle_geometric_pass[:, h_idx] |= geom_pass_now
 
+            # HIGH-02: Fire foot_worst_margin strictly on geom_pass_now (never on contact/failed step), max once/hurdle
+            worst_margin_trigger = geom_pass_now & (~self.hurdle_worst_margin_rewarded[:, h_idx])
+            self.hurdle_worst_margin_rewarded[:, h_idx] |= worst_margin_trigger
+            worst_margin = self.hurdle_foot_cross_clearance[:, h_idx].amin(dim=1)
+            worst_score = torch.sigmoid((worst_margin - self.target_foot_clearance_m) / 0.012)
+            self.newly_foot_worst_margin_score += worst_margin_trigger.to(dtype=torch.float32) * worst_score
+
             # Missed crossing: robot moved > 0.80m past hurdle without geometric pass
             missed_now = active & (~self.hurdle_geometric_pass[:, h_idx]) & (robot_x > (hx + self.missed_crossing_margin_x_m))
             newly_missed = missed_now & (~self.hurdle_missed[:, h_idx])
@@ -880,7 +880,19 @@ class HurdleEnv:
             out[:, 0] = 1.0
             return out, has_active, target_hx
 
-        rel_dx = target_hx - self.base_pos[:, 0]
+        presented_x = getattr(self, "diagnostic_presented_x", None)
+        if presented_x is not None:
+            obs_target_hx = presented_x.to(device=self.device, dtype=torch.float32)
+            if obs_target_hx.ndim == 0:
+                obs_target_hx = obs_target_hx.expand(self.num_envs)
+            elif obs_target_hx.ndim > 1:
+                obs_target_hx = obs_target_hx.reshape(-1)
+            if obs_target_hx.shape[0] == 1 and self.num_envs > 1:
+                obs_target_hx = obs_target_hx.expand(self.num_envs)
+        else:
+            obs_target_hx = target_hx
+
+        rel_dx = obs_target_hx - self.base_pos[:, 0]
         dx_norm = torch.where(
             has_active,
             torch.clamp(rel_dx / 10.0, -0.2, 1.0),
@@ -894,7 +906,7 @@ class HurdleEnv:
         out[:, 0] = dx_norm
         out[:, 1] = next_h
         out[:, 2] = has_active.to(dtype=torch.float32)
-        return out, has_active, target_hx
+        return out, has_active, obs_target_hx
 
     def _compute_observations(self) -> None:
         course_obs = torch.stack(

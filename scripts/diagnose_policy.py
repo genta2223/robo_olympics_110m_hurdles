@@ -1,0 +1,341 @@
+"""Phase 0 zero-shot policy diagnostic suite (E01, E02, E04, E07) in 100-env parallel batches."""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import gc
+import json
+import os
+import shutil
+import sys
+from typing import Any, Dict, List, Optional
+
+if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
+    os.environ.setdefault("PYOPENGL_PLATFORM", "egl")
+    os.environ.setdefault("MUJOCO_GL", "egl")
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+
+import genesis as gs  # noqa: E402
+from rsl_rl.runners import OnPolicyRunner  # noqa: E402
+import torch  # noqa: E402
+import yaml  # noqa: E402
+
+from envs.hurdle_env import HurdleEnv  # noqa: E402
+from scripts.train import build_rsl_rl_cfg  # noqa: E402
+
+
+E01_POSITIONS = [4.70, 4.85, 4.90, 4.95, 5.00, 5.05, 5.10, 5.15, 5.30]
+E02_PAIRS = [
+    ("LL", 4.90, 4.90),
+    ("LR", 4.90, 5.10),
+    ("RL", 5.10, 4.90),
+    ("RR", 5.10, 5.10),
+]
+
+
+def _run_parallel_condition(
+    env: HurdleEnv,
+    policy: Any,
+    max_steps: int,
+    nominal_x: float,
+    jitter_m: float,
+    nominal_prob: float,
+    presented_x: Optional[float] = None,
+    seed: int = 100,
+) -> Dict[str, Any]:
+    """Run one 100-env parallel zero-shot evaluation condition on an existing HurdleEnv."""
+    torch.manual_seed(seed)
+    dev = env.device
+    B = env.num_envs
+
+    # Configure nominal hurdle X, jitter, and optional observation-only override
+    hx_nom = float(nominal_x)
+    _, hy, hz = env.track.hurdle_init_positions[0]
+    env.track.hurdle_init_positions[0] = (hx_nom, hy, hz)
+    env.hurdle_x_tensor[0] = hx_nom
+    env.set_hurdle_x_jitter(jitter_m)
+    env.nominal_position_probability = float(nominal_prob)
+    env.diagnostic_presented_x = (
+        torch.full((B,), float(presented_x), device=dev, dtype=torch.float32) if presented_x is not None else None
+    )
+
+    obs, _ = env.reset()
+    active_mask = torch.ones(B, device=dev, dtype=torch.bool)
+    pre_recorded = torch.zeros(B, device=dev, dtype=torch.bool)
+    y_pre = torch.zeros(B, device=dev, dtype=torch.float32)
+
+    snap_finished = torch.zeros(B, device=dev, dtype=torch.bool)
+    snap_phys_fall = torch.zeros(B, device=dev, dtype=torch.bool)
+    snap_ool = torch.zeros(B, device=dev, dtype=torch.bool)
+    snap_clean = torch.zeros(B, device=dev, dtype=torch.bool)
+    snap_jump = torch.zeros(B, device=dev, dtype=torch.bool)
+    snap_contact = torch.zeros(B, device=dev, dtype=torch.bool)
+    snap_knock = torch.zeros(B, device=dev, dtype=torch.bool)
+    snap_bypass = torch.zeros(B, device=dev, dtype=torch.bool)
+    snap_rel_x = torch.zeros(B, device=dev, dtype=torch.float32)
+
+    with torch.no_grad():
+        for step_idx in range(max_steps):
+            if not bool(active_mask.any().item()):
+                break
+            actions = policy(obs)
+            obs, _rew, dones, _extras = env.step(actions)
+
+            # Record signed lateral offset y_pre at 0.50m before hurdle
+            crossed_pre = active_mask & (~pre_recorded) & (env.base_pos[:, 0] >= (env.hurdle_initial_x[:, 0] - 0.50))
+            if bool(crossed_pre.any().item()):
+                y_pre = torch.where(crossed_pre, env.base_pos[:, 1], y_pre)
+                pre_recorded |= crossed_pre
+
+            just_done = active_mask & (dones | (step_idx == max_steps - 1))
+            if bool(just_done.any().item()):
+                snap_finished = torch.where(just_done, env.finished_buf, snap_finished)
+                snap_phys_fall = torch.where(just_done, env.physical_fall_buf, snap_phys_fall)
+                snap_ool = torch.where(just_done, env.out_of_lane_buf, snap_ool)
+                snap_clean = torch.where(just_done, env.hurdle_cleared[:, 0], snap_clean)
+                snap_jump = torch.where(just_done, env.hurdle_jump_cleared[:, 0], snap_jump)
+                snap_contact = torch.where(just_done, env.hurdle_contacted[:, 0], snap_contact)
+                snap_knock = torch.where(just_done, env.hurdle_knocked[:, 0], snap_knock)
+                snap_bypass = torch.where(just_done, env.hurdle_bypassed[:, 0], snap_bypass)
+                snap_rel_x = torch.where(just_done, env.base_pos[:, 0] - env.hurdle_initial_x[:, 0], snap_rel_x)
+                active_mask = active_mask & (~just_done)
+
+    # Clear override after run
+    env.diagnostic_presented_x = None
+
+    failed_mask = ~snap_finished
+    mean_rel_fail_x = (
+        round(float(snap_rel_x[failed_mask].mean().item()), 4) if bool(failed_mask.any().item()) else None
+    )
+    neg_y_pre_rate = (
+        round(float((y_pre[pre_recorded] < 0.0).float().mean().item()), 4) if bool(pre_recorded.any().item()) else None
+    )
+    mean_y_pre_m = round(float(y_pre[pre_recorded].mean().item()), 4) if bool(pre_recorded.any().item()) else None
+
+    return {
+        "num_trials": B,
+        "physical_x_m": hx_nom,
+        "presented_x_m": presented_x if presented_x is not None else hx_nom,
+        "hurdle_height_m": float(env.track.hurdle_height_m),
+        "jitter_m": float(jitter_m),
+        "goal_success_rate": round(float(snap_finished.float().mean().item()), 4),
+        "clean_clear_rate": round(float(snap_clean.float().mean().item()), 4),
+        "jump_clear_rate": round(float(snap_jump.float().mean().item()), 4),
+        "hurdle_contact_rate": round(float(snap_contact.float().mean().item()), 4),
+        "hurdle_knockdown_rate": round(float(snap_knock.float().mean().item()), 4),
+        "hurdle_bypass_rate": round(float(snap_bypass.float().mean().item()), 4),
+        "physical_fall_rate": round(float(snap_phys_fall.float().mean().item()), 4),
+        "out_of_lane_rate": round(float(snap_ool.float().mean().item()), 4),
+        "neg_y_pre_rate": neg_y_pre_rate,
+        "mean_y_pre_m": mean_y_pre_m,
+        "mean_relative_failure_x_m": mean_rel_fail_x,
+    }
+
+
+def _print_markdown_summary(report: Dict[str, Any]) -> None:
+    print("\n### E01: 8cm Position Sweep (jitter=0.0, N=100 each)")
+    print("| x_m | clean_clear | jump_clear | contact | knockdown | neg_y_pre_rate | mean_y_pre_m | rel_fail_x |")
+    print("|---:|---:|---:|---:|---:|---:|---:|---:|")
+    for row in report["E01_position_sweep"]:
+        print(
+            f"| {row['physical_x_m']:.2f} | {row['clean_clear_rate']:.2f} | {row['jump_clear_rate']:.2f} | "
+            f"{row['hurdle_contact_rate']:.2f} | {row['hurdle_knockdown_rate']:.2f} | "
+            f"{row['neg_y_pre_rate']} | {row['mean_y_pre_m']} | {row['mean_relative_failure_x_m']} |"
+        )
+
+    e02 = report["E02_alignment_2x2"]
+    print(f"\n### E02: 8cm Physical x Presented 2x2 Alignment (D_alignment = {e02['D_alignment']:.4f})")
+    print("| cell | phys_x | obs_x | clean_clear | jump_clear | contact |")
+    print("|:---|---:|---:|---:|---:|---:|")
+    for cell_name in ("LL", "LR", "RL", "RR"):
+        r = e02["cells"][cell_name]
+        print(
+            f"| {cell_name} | {r['physical_x_m']:.2f} | {r['presented_x_m']:.2f} | "
+            f"{r['clean_clear_rate']:.2f} | {r['jump_clear_rate']:.2f} | {r['hurdle_contact_rate']:.2f} |"
+        )
+
+    print("\n### E04 (10cm Zero-Shot) & E07 (8cm Wide Jitter 0.30m)")
+    print("| test | height_m | jitter_m | clean_clear | jump_clear | contact | knockdown | phys_fall | rel_fail_x |")
+    print("|:---|---:|---:|---:|---:|---:|---:|---:|---:|")
+    for label, r in [("E04_10cm_zeroshot", report["E04_10cm_zeroshot"]), ("E07_8cm_jitter_030", report["E07_8cm_jitter_030"])]:
+        print(
+            f"| {label} | {r['hurdle_height_m']:.3f} | {r['jitter_m']:.2f} | {r['clean_clear_rate']:.2f} | "
+            f"{r['jump_clear_rate']:.2f} | {r['hurdle_contact_rate']:.2f} | {r['hurdle_knockdown_rate']:.2f} | "
+            f"{r['physical_fall_rate']:.2f} | {r['mean_relative_failure_x_m']} |"
+        )
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Run Phase 0 zero-shot policy diagnostics (E01, E02, E04, E07).")
+    parser.add_argument(
+        "--config",
+        type=str,
+        default="configs/stage2ab_v4b_hurdle_0080.yaml",
+        help="Base YAML config matching the checkpoint.",
+    )
+    parser.add_argument(
+        "--checkpoint",
+        type=str,
+        default="/content/drive/MyDrive/PAI2_Hurdles/runs/stage2ab_v4b_hurdle_0080_20261219_140829/model_2892.pt",
+        help="Path to checkpoint .pt file to diagnose.",
+    )
+    parser.add_argument("--num-envs", type=int, default=100, help="Parallel trials per diagnostic condition.")
+    parser.add_argument("--max-steps", type=int, default=600, help="Max simulation steps per trial.")
+    parser.add_argument(
+        "--output-json",
+        type=str,
+        default="reports/audit_logs/diagnose_model_2892_summary.json",
+        help="Output summary JSON path.",
+    )
+    parser.add_argument(
+        "--audit-inbox-dir",
+        type=str,
+        default=None,
+        help="Optional Drive audit_inbox directory to copy the diagnostic JSON into.",
+    )
+    parser.add_argument("--device", type=str, default=None, help="Torch device (default: cuda:0 if available).")
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    with open(args.config, "r", encoding="utf-8") as f:
+        base_cfg = yaml.safe_load(f)
+
+    device = args.device or ("cuda:0" if torch.cuda.is_available() else "cpu")
+    backend = gs.gpu if device.startswith("cuda") and torch.cuda.is_available() else gs.cpu
+    gs.init(backend=backend, logging_level="warning")
+
+    # --- Scene 1: 8cm hurdle (reused for E01, E02, E07) ---
+    cfg_008 = copy.deepcopy(base_cfg)
+    cfg_008["track"]["hurdle_height_m"] = 0.08
+    cfg_008["track"]["hurdle_positions"] = [5.0]
+    env_008 = HurdleEnv(
+        cfg=cfg_008,
+        num_envs=args.num_envs,
+        device=device,
+        show_viewer=False,
+        add_camera=False,
+        auto_reset=False,
+        randomize_reset=True,
+    )
+    train_cfg = build_rsl_rl_cfg(cfg_008, run_id="diagnose_008")
+    runner_008 = OnPolicyRunner(env_008, copy.deepcopy(train_cfg), log_dir=None, device=device)
+    runner_008.load(args.checkpoint)
+    policy_008 = runner_008.get_inference_policy(device=device)
+
+    print("[diagnose] Running E01 (8cm position sweep)...")
+    e01_results: List[Dict[str, Any]] = []
+    for idx, x_pos in enumerate(E01_POSITIONS):
+        res = _run_parallel_condition(
+            env=env_008,
+            policy=policy_008,
+            max_steps=args.max_steps,
+            nominal_x=x_pos,
+            jitter_m=0.0,
+            nominal_prob=1.0,
+            presented_x=None,
+            seed=1000 + idx,
+        )
+        e01_results.append(res)
+
+    print("[diagnose] Running E02 (8cm 2x2 physical x presented alignment)...")
+    e02_cells: Dict[str, Dict[str, Any]] = {}
+    for idx, (cell_name, phys_x, obs_x) in enumerate(E02_PAIRS):
+        e02_cells[cell_name] = _run_parallel_condition(
+            env=env_008,
+            policy=policy_008,
+            max_steps=args.max_steps,
+            nominal_x=phys_x,
+            jitter_m=0.0,
+            nominal_prob=1.0,
+            presented_x=obs_x,
+            seed=2000 + idx,
+        )
+    p_LL = e02_cells["LL"]["clean_clear_rate"]
+    p_LR = e02_cells["LR"]["clean_clear_rate"]
+    p_RL = e02_cells["RL"]["clean_clear_rate"]
+    p_RR = e02_cells["RR"]["clean_clear_rate"]
+    d_alignment = round((p_LL + p_RR - p_LR - p_RL) / 2.0, 4)
+
+    print("[diagnose] Running E07 (8cm wide jitter 0.30m)...")
+    e07_result = _run_parallel_condition(
+        env=env_008,
+        policy=policy_008,
+        max_steps=args.max_steps,
+        nominal_x=5.0,
+        jitter_m=0.30,
+        nominal_prob=0.20,
+        presented_x=None,
+        seed=7000,
+    )
+
+    del runner_008, env_008
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+    # --- Scene 2: 10cm hurdle (E04 zero-shot) ---
+    print("[diagnose] Running E04 (10cm zero-shot, jitter=0.15m)...")
+    cfg_010 = copy.deepcopy(base_cfg)
+    cfg_010["track"]["hurdle_height_m"] = 0.10
+    cfg_010["track"]["hurdle_positions"] = [5.0]
+    env_010 = HurdleEnv(
+        cfg=cfg_010,
+        num_envs=args.num_envs,
+        device=device,
+        show_viewer=False,
+        add_camera=False,
+        auto_reset=False,
+        randomize_reset=True,
+    )
+    runner_010 = OnPolicyRunner(env_010, copy.deepcopy(train_cfg), log_dir=None, device=device)
+    runner_010.load(args.checkpoint)
+    policy_010 = runner_010.get_inference_policy(device=device)
+
+    e04_result = _run_parallel_condition(
+        env=env_010,
+        policy=policy_010,
+        max_steps=args.max_steps,
+        nominal_x=5.0,
+        jitter_m=0.15,
+        nominal_prob=0.20,
+        presented_x=None,
+        seed=4000,
+    )
+
+    report = {
+        "checkpoint": os.path.basename(args.checkpoint),
+        "checkpoint_path": args.checkpoint,
+        "config": args.config,
+        "num_trials_per_condition": args.num_envs,
+        "E01_position_sweep": e01_results,
+        "E02_alignment_2x2": {
+            "D_alignment": d_alignment,
+            "cells": e02_cells,
+        },
+        "E04_10cm_zeroshot": e04_result,
+        "E07_8cm_jitter_030": e07_result,
+    }
+
+    os.makedirs(os.path.dirname(args.output_json), exist_ok=True)
+    with open(args.output_json, "w", encoding="utf-8") as f:
+        json.dump(report, f, indent=2)
+    print(f"\n[diagnose] Saved diagnostic summary JSON: {args.output_json}")
+
+    if args.audit_inbox_dir:
+        os.makedirs(args.audit_inbox_dir, exist_ok=True)
+        inbox_dest = os.path.join(args.audit_inbox_dir, os.path.basename(args.output_json))
+        shutil.copy2(args.output_json, inbox_dest)
+        print(f"[diagnose] Copied diagnostic summary JSON to inbox: {inbox_dest}")
+
+    _print_markdown_summary(report)
+    print("\n" + json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -308,6 +308,7 @@ def _build_hurdle_test_env(
     env.newly_bypassed_count = torch.zeros(num_envs, dtype=torch.long)
     env.newly_missed_crossing = torch.zeros(num_envs, dtype=torch.long)
     env.in_jump_phase = torch.zeros(num_envs, dtype=torch.bool)
+    env.diagnostic_presented_x = None
     env.phase_scales = {name: torch.ones(num_envs, dtype=torch.float32) for name in PHASE_RELAXED_REWARDS}
 
     env.finished_buf = torch.zeros(num_envs, dtype=torch.bool)
@@ -720,26 +721,27 @@ class TestHurdleClearance(unittest.TestCase):
         self.assertFalse(bool(env.hurdle_jump_cleared[0, 0].item()))
 
     def test_20_foot_worst_margin_once_and_monotonic(self) -> None:
-        """foot_worst_margin fires exactly once when all 4 feet cross, and drops when the lowest foot is lower."""
-        # Case A: 3 feet high (z=0.14), 1 lowest foot low (z=0.095 -> bottom=0.073 -> margin=0.008 over 0.065m bar)
+        """foot_worst_margin fires strictly once on geom_pass_now and drops when the lowest foot is lower."""
+        # Case A: 3 feet high (z=0.14), 1 lowest foot barely clearing (z=0.105 -> bottom=0.083 -> margin=0.018 >= 0.015)
         env_low = _build_hurdle_test_env(hurdle_height_m=0.065)
         env_low.robot.pos[0] = torch.tensor([4.95, 0.0, 0.35])
-        _set_feet(env_low, [(4.95, 0.12, 0.14), (4.95, -0.12, 0.14), (4.95, 0.12, 0.14), (4.95, -0.12, 0.095)])
+        _set_feet(env_low, [(4.95, 0.12, 0.14), (4.95, -0.12, 0.14), (4.95, 0.12, 0.14), (4.95, -0.12, 0.105)])
         env_low.step(torch.zeros((1, 12)))
 
-        # Cross only 3 feet first -> foot_worst_margin MUST remain 0.0
+        # Cross only 3 feet first -> geom_pass_now is False -> foot_worst_margin MUST remain 0.0
         env_low.robot.pos[0] = torch.tensor([5.02, 0.0, 0.35])
-        _set_feet(env_low, [(5.05, 0.12, 0.14), (5.05, -0.12, 0.14), (5.05, 0.12, 0.14), (4.98, -0.12, 0.095)])
+        _set_feet(env_low, [(5.08, 0.12, 0.14), (5.08, -0.12, 0.14), (5.08, 0.12, 0.14), (4.98, -0.12, 0.105)])
         env_low.step(torch.zeros((1, 12)))
         _, terms_3 = compute_rewards(env_low, env_low.reward_weights)
         self.assertEqual(terms_3["foot_worst_margin"].item(), 0.0)
 
-        # Cross 4th (lowest) foot -> fires once
+        # Cross 4th (lowest) foot past x=5.05 -> geom_pass_now is True -> fires once
         env_low.robot.pos[0] = torch.tensor([5.10, 0.0, 0.35])
-        _set_feet(env_low, [(5.12, 0.12, 0.14), (5.12, -0.12, 0.14), (5.12, 0.12, 0.14), (5.05, -0.12, 0.095)])
+        _set_feet(env_low, [(5.12, 0.12, 0.14), (5.12, -0.12, 0.14), (5.12, 0.12, 0.14), (5.08, -0.12, 0.105)])
         env_low.step(torch.zeros((1, 12)))
         _, terms_low = compute_rewards(env_low, env_low.reward_weights)
         rew_low = terms_low["foot_worst_margin"].item()
+        self.assertTrue(bool(env_low.hurdle_geometric_pass[0, 0].item()))
         self.assertGreater(rew_low, 0.0)
 
         # Next step -> must NOT fire a second time
@@ -764,6 +766,49 @@ class TestHurdleClearance(unittest.TestCase):
         env_high.reset_idx(torch.tensor([0], dtype=torch.long))
         self.assertFalse(bool(env_high.hurdle_worst_margin_rewarded.any().item()))
         self.assertEqual(float(env_high.hurdle_foot_cross_clearance[0, 0, 0].item()), -1.0)
+
+    def test_21_foot_worst_margin_blocked_on_contact(self) -> None:
+        """On a contact step, foot_clearance still fires via shaping_active, while foot_worst_margin stays 0.0."""
+        env = _build_hurdle_test_env(hurdle_height_m=0.065)
+        env.robot.pos[0] = torch.tensor([4.95, 0.0, 0.35])
+        _set_feet(env, [(4.95, 0.12, 0.14), (4.95, -0.12, 0.14), (4.95, 0.12, 0.14), (4.95, -0.12, 0.14)])
+        env.step(torch.zeros((1, 12)))
+
+        # All 4 feet cross past 5.05m while hurdle is contacted (disp=0.06m)
+        env.robot.pos[0] = torch.tensor([5.10, 0.0, 0.35])
+        _set_feet(env, [(5.08, 0.12, 0.14), (5.08, -0.12, 0.14), (5.08, 0.12, 0.14), (5.08, -0.12, 0.14)])
+        env.track.hurdle_entities[0].pos[0, 0] = 5.06
+        env.step(torch.zeros((1, 12)))
+        _, terms = compute_rewards(env, env.reward_weights)
+
+        self.assertTrue(bool(env.hurdle_contacted[0, 0].item()))
+        self.assertGreater(terms["foot_clearance"].item(), 0.0)
+        self.assertEqual(terms["foot_worst_margin"].item(), 0.0)
+
+    def test_22_diagnostic_presented_x_only_changes_obs_cols(self) -> None:
+        """diagnostic_presented_x alters ONLY obs cols 50, 53, 56..59 without touching physical hurdle state."""
+        env = _build_hurdle_test_env(num_envs=2, hurdle_positions=[4.90], hurdle_height_m=0.08, num_obs=68)
+        env.robot.pos[:] = torch.tensor([4.20, 0.05, 0.35])
+        env.base_pos[:] = env.robot.pos.clone()
+        env._compute_observations()
+        obs_baseline = env.obs_buf.clone()
+
+        env.diagnostic_presented_x = torch.tensor([5.10, 5.10], dtype=torch.float32)
+        env._compute_observations()
+        obs_overridden = env.obs_buf.clone()
+
+        # Physical hurdle position & hurdle_initial_x remain unchanged at 4.90m
+        self.assertAlmostEqual(float(env.hurdle_initial_x[0, 0].item()), 4.90, places=5)
+        self.assertAlmostEqual(float(env.track.hurdle_entities[0].get_pos()[0, 0].item()), 4.90, places=5)
+
+        diff = torch.abs(obs_overridden - obs_baseline)
+        changed_cols = {50, 53, 56, 57, 58, 59}
+        for col in range(68):
+            col_max = float(diff[:, col].max().item())
+            if col in changed_cols:
+                self.assertGreater(col_max, 0.01, f"Expected obs col {col} to change under diagnostic_presented_x")
+            else:
+                self.assertEqual(col_max, 0.0, f"Obs col {col} must NOT change under diagnostic_presented_x")
 
 
 if __name__ == "__main__":
