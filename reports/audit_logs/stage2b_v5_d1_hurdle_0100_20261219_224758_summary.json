@@ -1,0 +1,30 @@
+{
+  "run_id": "stage2b_v5_d1_hurdle_0100_20261219_224758",
+  "stage": "stage2b_v5_d1_hurdle_0100",
+  "checkpoint_used": "model_3214.pt",
+  "parent_checkpoint": "/content/drive/MyDrive/PAI2_Hurdles/runs/stage2b_v5_d1_phase_0080_20261219_161433/model_3190.pt",
+  "total_iterations": 3214,
+  "eval_episodes": 100,
+  "eval_randomized_reset": true,
+  "evaluation_distribution": {
+    "hurdle_height_m": 0.1,
+    "hurdle_x_jitter_m": 0.15,
+    "nominal_position_probability": 0.2,
+    "num_episodes": 100
+  },
+  "metrics": {
+    "completion_rate": 0.87,
+    "goal_success_rate": 0.87,
+    "clean_clear_rate": 0.87,
+    "jump_clear_rate": 0.85,
+    "hurdle_contact_rate": 0.12,
+    "hurdle_knockdown_rate": 0.0,
+    "physical_fall_rate": 0.0,
+    "finish_time_sec": 8.0949,
+    "steady_state_velocity_mps": 1.5816,
+    "mean_abs_lateral_error_m": 0.1626,
+    "mean_abs_heading_error_deg": 2.4955,
+    "max_base_height_m": 0.4511,
+    "final_action_noise_std": 0.3764
+  }
+}
