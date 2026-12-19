@@ -161,6 +161,8 @@ def _build_hurdle_test_env(
     env.foot_radius = 0.022
     env.foot_contact_height_thresh = 0.035
     env.min_foot_clearance_m = 0.015
+    env.target_foot_clearance_m = 0.035
+    env.clearance_sigmoid_width_m = 0.015
     env.torso_bypass_y_m = 0.35
     env.foot_pass_margin_x_m = 0.05
     env.post_pass_stable_steps_req = 15  # 0.30s at dt=0.02
@@ -226,6 +228,7 @@ def _build_hurdle_test_env(
         "jump_takeoff": 0.5,
         "jump_flight": 0.5,
         "foot_clearance": 4.0,
+        "foot_worst_margin": 3.0,
         "landing_stability": 3.0,
         "hurdle_clearance": 15.0,
         "jump_clearance_bonus": 2.0,
@@ -269,6 +272,8 @@ def _build_hurdle_test_env(
 
     env.hurdle_foot_passed = torch.zeros((num_envs, num_hurdles, 4), dtype=torch.bool)
     env.hurdle_foot_clear_rewarded = torch.zeros((num_envs, num_hurdles, 4), dtype=torch.bool)
+    env.hurdle_foot_cross_clearance = torch.full((num_envs, num_hurdles, 4), -1.0, dtype=torch.float32)
+    env.hurdle_worst_margin_rewarded = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_geometric_pass = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_post_pass_stable_steps = torch.zeros((num_envs, num_hurdles), dtype=torch.long)
     env.hurdle_post_pass_elapsed_steps = torch.zeros((num_envs, num_hurdles), dtype=torch.long)
@@ -293,6 +298,7 @@ def _build_hurdle_test_env(
     env.newly_takeoff = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_flight = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_foot_clearance_score = torch.zeros(num_envs, dtype=torch.float32)
+    env.newly_foot_worst_margin_score = torch.zeros(num_envs, dtype=torch.float32)
     env.step_foot_approach_score = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_landing_stability_score = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_cleared_count = torch.zeros(num_envs, dtype=torch.long)
@@ -712,6 +718,52 @@ class TestHurdleClearance(unittest.TestCase):
 
         self.assertFalse(bool(env.hurdle_jump_flight_achieved[0, 0].item()))
         self.assertFalse(bool(env.hurdle_jump_cleared[0, 0].item()))
+
+    def test_20_foot_worst_margin_once_and_monotonic(self) -> None:
+        """foot_worst_margin fires exactly once when all 4 feet cross, and drops when the lowest foot is lower."""
+        # Case A: 3 feet high (z=0.14), 1 lowest foot low (z=0.095 -> bottom=0.073 -> margin=0.008 over 0.065m bar)
+        env_low = _build_hurdle_test_env(hurdle_height_m=0.065)
+        env_low.robot.pos[0] = torch.tensor([4.95, 0.0, 0.35])
+        _set_feet(env_low, [(4.95, 0.12, 0.14), (4.95, -0.12, 0.14), (4.95, 0.12, 0.14), (4.95, -0.12, 0.095)])
+        env_low.step(torch.zeros((1, 12)))
+
+        # Cross only 3 feet first -> foot_worst_margin MUST remain 0.0
+        env_low.robot.pos[0] = torch.tensor([5.02, 0.0, 0.35])
+        _set_feet(env_low, [(5.05, 0.12, 0.14), (5.05, -0.12, 0.14), (5.05, 0.12, 0.14), (4.98, -0.12, 0.095)])
+        env_low.step(torch.zeros((1, 12)))
+        _, terms_3 = compute_rewards(env_low, env_low.reward_weights)
+        self.assertEqual(terms_3["foot_worst_margin"].item(), 0.0)
+
+        # Cross 4th (lowest) foot -> fires once
+        env_low.robot.pos[0] = torch.tensor([5.10, 0.0, 0.35])
+        _set_feet(env_low, [(5.12, 0.12, 0.14), (5.12, -0.12, 0.14), (5.12, 0.12, 0.14), (5.05, -0.12, 0.095)])
+        env_low.step(torch.zeros((1, 12)))
+        _, terms_low = compute_rewards(env_low, env_low.reward_weights)
+        rew_low = terms_low["foot_worst_margin"].item()
+        self.assertGreater(rew_low, 0.0)
+
+        # Next step -> must NOT fire a second time
+        env_low.robot.pos[0] = torch.tensor([5.15, 0.0, 0.35])
+        env_low.step(torch.zeros((1, 12)))
+        _, terms_repeat = compute_rewards(env_low, env_low.reward_weights)
+        self.assertEqual(terms_repeat["foot_worst_margin"].item(), 0.0)
+
+        # Case B: all 4 feet high (z=0.14 -> bottom=0.118 -> margin=0.053 over 0.065m bar) -> strictly higher reward
+        env_high = _build_hurdle_test_env(hurdle_height_m=0.065)
+        env_high.robot.pos[0] = torch.tensor([4.95, 0.0, 0.35])
+        _set_feet(env_high, [(4.95, 0.12, 0.14), (4.95, -0.12, 0.14), (4.95, 0.12, 0.14), (4.95, -0.12, 0.14)])
+        env_high.step(torch.zeros((1, 12)))
+        env_high.robot.pos[0] = torch.tensor([5.10, 0.0, 0.35])
+        _set_feet(env_high, [(5.08, 0.12, 0.14), (5.08, -0.12, 0.14), (5.08, 0.12, 0.14), (5.08, -0.12, 0.14)])
+        env_high.step(torch.zeros((1, 12)))
+        _, terms_high = compute_rewards(env_high, env_high.reward_weights)
+        rew_high = terms_high["foot_worst_margin"].item()
+        self.assertGreater(rew_high, rew_low * 2.0)
+
+        # Verify reset clears worst_margin state
+        env_high.reset_idx(torch.tensor([0], dtype=torch.long))
+        self.assertFalse(bool(env_high.hurdle_worst_margin_rewarded.any().item()))
+        self.assertEqual(float(env_high.hurdle_foot_cross_clearance[0, 0, 0].item()), -1.0)
 
 
 if __name__ == "__main__":

@@ -161,6 +161,7 @@ def _build_stub_env(num_envs: int = 8, auto_reset: bool = True) -> HurdleEnv:
     env.newly_takeoff = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_flight = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_foot_clearance_score = torch.zeros(num_envs, dtype=torch.float32)
+    env.newly_foot_worst_margin_score = torch.zeros(num_envs, dtype=torch.float32)
     env.step_foot_approach_score = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_landing_stability_score = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_cleared_count = torch.zeros(num_envs, dtype=torch.long)

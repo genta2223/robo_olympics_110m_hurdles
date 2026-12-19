@@ -200,6 +200,8 @@ class HurdleEnv:
         self.foot_radius = float(env_cfg.get("foot_radius", 0.022))
         self.foot_contact_height_thresh = float(env_cfg.get("foot_contact_height_thresh", 0.035))
         self.min_foot_clearance_m = float(env_cfg.get("min_foot_clearance_m", 0.015))
+        self.target_foot_clearance_m = float(env_cfg.get("target_foot_clearance_m", 0.035))
+        self.clearance_sigmoid_width_m = float(env_cfg.get("clearance_sigmoid_width_m", 0.015))
         self.torso_bypass_y_m = float(env_cfg.get("torso_bypass_y_m", 0.35))
         self.foot_pass_margin_x_m = float(env_cfg.get("foot_pass_margin_x_m", 0.05))
         self.post_pass_stable_steps_req = max(1, int(round(float(env_cfg.get("post_pass_stable_s", 0.30)) / self.dt)))
@@ -366,6 +368,12 @@ class HurdleEnv:
         self.hurdle_foot_clear_rewarded = torch.zeros(
             (self.num_envs, self.num_hurdles, 4), device=self.device, dtype=torch.bool
         )
+        self.hurdle_foot_cross_clearance = torch.full(
+            (self.num_envs, self.num_hurdles, 4), -1.0, device=self.device, dtype=torch.float32
+        )
+        self.hurdle_worst_margin_rewarded = torch.zeros(
+            (self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool
+        )
         self.hurdle_geometric_pass = torch.zeros((self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool)
         self.hurdle_post_pass_stable_steps = torch.zeros(
             (self.num_envs, self.num_hurdles), device=self.device, dtype=torch.long
@@ -411,6 +419,7 @@ class HurdleEnv:
         self.newly_takeoff = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.newly_flight = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.newly_foot_clearance_score = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
+        self.newly_foot_worst_margin_score = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.step_foot_approach_score = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.newly_landing_stability_score = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.newly_cleared_count = torch.zeros(self.num_envs, device=self.device, dtype=torch.long)
@@ -509,6 +518,7 @@ class HurdleEnv:
         self.newly_takeoff.zero_()
         self.newly_flight.zero_()
         self.newly_foot_clearance_score.zero_()
+        self.newly_foot_worst_margin_score.zero_()
         self.step_foot_approach_score.zero_()
         self.newly_landing_stability_score.zero_()
         self.newly_cleared_count.zero_()
@@ -619,16 +629,33 @@ class HurdleEnv:
             shaping_active = active_before & (~bypassed_now)
             active = (~self.hurdle_cleared[:, h_idx]) & (~self.hurdle_failed[:, h_idx])
 
-            # H05: Continuous sigmoid foot clearance quality reward (once per foot, front=1.0, hind=1.5)
+            # H05 + HIGH-03: Mixed sigmoid foot clearance quality (50% min_clearance + 50% target_clearance)
             rewardable_cross = (
                 crossed & in_y_bounds & shaping_active.unsqueeze(1) & (~self.hurdle_foot_clear_rewarded[:, h_idx])
             )
             self.hurdle_foot_clear_rewarded[:, h_idx] |= rewardable_cross
-            sigmoid_quality = torch.sigmoid((clearance - self.min_foot_clearance_m) / 0.012)
+            self.hurdle_foot_cross_clearance[:, h_idx] = torch.where(
+                rewardable_cross,
+                clearance,
+                self.hurdle_foot_cross_clearance[:, h_idx],
+            )
+            sigmoid_quality = 0.5 * torch.sigmoid(
+                (clearance - self.min_foot_clearance_m) / 0.012
+            ) + 0.5 * torch.sigmoid(
+                (clearance - self.target_foot_clearance_m) / max(self.clearance_sigmoid_width_m, 1e-4)
+            )
             weighted_quality = (
                 rewardable_cross.to(dtype=torch.float32) * sigmoid_quality * self.foot_clearance_weights.unsqueeze(0)
             ).sum(dim=1)
             self.newly_foot_clearance_score += weighted_quality
+
+            # HIGH-02: One-shot foot_worst_margin reward once all 4 feet have crossed the bar
+            all_4_crossed = self.hurdle_foot_clear_rewarded[:, h_idx].all(dim=1)
+            worst_margin_trigger = all_4_crossed & shaping_active & (~self.hurdle_worst_margin_rewarded[:, h_idx])
+            self.hurdle_worst_margin_rewarded[:, h_idx] |= worst_margin_trigger
+            worst_margin = self.hurdle_foot_cross_clearance[:, h_idx].amin(dim=1)
+            worst_score = torch.sigmoid((worst_margin - self.target_foot_clearance_m) / 0.012)
+            self.newly_foot_worst_margin_score += worst_margin_trigger.to(dtype=torch.float32) * worst_score
 
             # Strict geometric foot pass still requires active (no contact/knockdown) & clearance >= 0.015m
             valid_foot_cross = crossed & in_y_bounds & (clearance >= self.min_foot_clearance_m) & active.unsqueeze(1)
@@ -1008,6 +1035,8 @@ class HurdleEnv:
         if self.num_hurdles > 0:
             self.hurdle_foot_passed[envs_idx] = False
             self.hurdle_foot_clear_rewarded[envs_idx] = False
+            self.hurdle_foot_cross_clearance[envs_idx] = -1.0
+            self.hurdle_worst_margin_rewarded[envs_idx] = False
             self.hurdle_geometric_pass[envs_idx] = False
             self.hurdle_post_pass_stable_steps[envs_idx] = 0
             self.hurdle_post_pass_elapsed_steps[envs_idx] = 0
@@ -1032,6 +1061,7 @@ class HurdleEnv:
         self.newly_takeoff[envs_idx] = 0.0
         self.newly_flight[envs_idx] = 0.0
         self.newly_foot_clearance_score[envs_idx] = 0.0
+        self.newly_foot_worst_margin_score[envs_idx] = 0.0
         self.step_foot_approach_score[envs_idx] = 0.0
         self.newly_landing_stability_score[envs_idx] = 0.0
         self.newly_cleared_count[envs_idx] = 0

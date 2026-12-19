@@ -16,6 +16,7 @@ EVENT_REWARD_NAMES = frozenset(
         "jump_takeoff",
         "jump_flight",
         "foot_clearance",
+        "foot_worst_margin",
         "landing_stability",
         "hurdle_clearance",
         "jump_clearance_bonus",
@@ -164,6 +165,11 @@ def reward_foot_clearance(env: HurdleEnv) -> torch.Tensor:
     return env.newly_foot_clearance_score
 
 
+def reward_foot_worst_margin(env: HurdleEnv) -> torch.Tensor:
+    """One-shot reward per hurdle based on minimum clearance across all 4 feet."""
+    return env.newly_foot_worst_margin_score
+
+
 def reward_landing_stability(env: HurdleEnv) -> torch.Tensor:
     """One-shot landing posture & forward speed retention score after 0.30s window."""
     return env.newly_landing_stability_score
@@ -249,6 +255,7 @@ REWARD_REGISTRY: Dict[str, Callable[["HurdleEnv"], torch.Tensor]] = {
     "jump_takeoff": reward_jump_takeoff,
     "jump_flight": reward_jump_flight,
     "foot_clearance": reward_foot_clearance,
+    "foot_worst_margin": reward_foot_worst_margin,
     "landing_stability": reward_landing_stability,
     "hurdle_clearance": reward_hurdle_clearance,
     "jump_clearance_bonus": reward_jump_clearance_bonus,

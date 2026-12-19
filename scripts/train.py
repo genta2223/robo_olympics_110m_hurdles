@@ -189,6 +189,7 @@ class HistoryOnPolicyRunner(OnPolicyRunner):
         self.curriculum_cfg = curriculum_cfg or {}
         self.curriculum_stages: List[Dict[str, Any]] = list(self.curriculum_cfg.get("stages", []))
         self.curriculum_stage_idx = 0
+        self.curriculum_consecutive_hits = 0
         self.best_warmup_iters = int(best_warmup_iters)
         self.session_iter_count = 0
         self.history: List[Dict[str, Any]] = []
@@ -215,15 +216,18 @@ class HistoryOnPolicyRunner(OnPolicyRunner):
             return
 
         next_stage = self.curriculum_stages[self.curriculum_stage_idx + 1]
-        min_iter = int(next_stage.get("min_session_iter", 999999))
-        promote_rate = next_stage.get("promote_clean_clear_rate", None)
+        min_iter = int(next_stage.get("min_session_iter", 0))
+        promote_rate = float(next_stage.get("promote_clean_clear_rate", 0.85))
 
-        should_promote = self.session_iter_count >= min_iter
-        if promote_rate is not None and self.session_iter_count >= 50 and mean_clean_clear >= float(promote_rate):
-            should_promote = True
+        if mean_clean_clear >= promote_rate:
+            self.curriculum_consecutive_hits += 1
+        else:
+            self.curriculum_consecutive_hits = 0
 
-        if should_promote:
+        # Require BOTH minimum iteration count AND 2 consecutive threshold hits
+        if self.session_iter_count >= min_iter and self.curriculum_consecutive_hits >= 2:
             self.curriculum_stage_idx += 1
+            self.curriculum_consecutive_hits = 0
             new_jitter = float(next_stage.get("jitter_m", 0.0))
             self.env.set_hurdle_x_jitter(new_jitter)
             print(

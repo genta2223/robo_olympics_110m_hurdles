@@ -311,6 +311,7 @@ def main() -> None:
         snap_invalid_finish = torch.zeros(batch_envs, device=dev, dtype=torch.bool)
         snap_stalled = torch.zeros(batch_envs, device=dev, dtype=torch.bool)
         snap_x = torch.zeros(batch_envs, device=dev, dtype=torch.float32)
+        snap_hurdle_x = torch.zeros(batch_envs, device=dev, dtype=torch.float32)
         snap_y = torch.zeros(batch_envs, device=dev, dtype=torch.float32)
         snap_z = torch.zeros(batch_envs, device=dev, dtype=torch.float32)
         snap_roll = torch.zeros(batch_envs, device=dev, dtype=torch.float32)
@@ -356,6 +357,7 @@ def main() -> None:
                     snap_roll = torch.where(just_done, eval_env.base_roll, snap_roll)
                     snap_pitch = torch.where(just_done, eval_env.base_pitch, snap_pitch)
                     if eval_env.num_hurdles > 0:
+                        snap_hurdle_x = torch.where(just_done, eval_env.hurdle_initial_x[:, 0], snap_hurdle_x)
                         snap_geom = torch.where(just_done, eval_env.hurdle_geometric_pass.sum(dim=1), snap_geom)
                         snap_cleared = torch.where(just_done, eval_env.hurdle_cleared.sum(dim=1), snap_cleared)
                         snap_jump_cleared = torch.where(
@@ -425,12 +427,18 @@ def main() -> None:
                 else:
                     timeout_count += 1
 
+                rel_fail_x = (
+                    round(float(snap_x[i].item() - snap_hurdle_x[i].item()), 3)
+                    if eval_env.num_hurdles > 0
+                    else None
+                )
                 failure_episodes.append(
                     {
                         "episode": ep_global_idx,
                         "termination_reason": term_reason,
                         "fall_trigger": fall_trigger,
                         "termination_x_m": round(float(snap_x[i].item()), 3),
+                        "relative_failure_x_m": rel_fail_x,
                         "termination_y_m": round(float(snap_y[i].item()), 3),
                         "termination_time_sec": round(term_time_sec, 3),
                         "roll_deg": round(math.degrees(float(snap_roll[i].item())), 2),
@@ -535,6 +543,7 @@ def main() -> None:
         "final_action_noise_std": round(final_action_noise_std, 4),
     }
 
+    rel_fail_xs = [f["relative_failure_x_m"] for f in failure_episodes if f.get("relative_failure_x_m") is not None]
     failure_summary = {
         "total_failures": len(failure_episodes),
         "physical_fall_count": physical_fall_count,
@@ -547,11 +556,21 @@ def main() -> None:
         "mean_failure_x_m": (
             round(float(np.mean([f["termination_x_m"] for f in failure_episodes])), 3) if failure_episodes else None
         ),
+        "mean_relative_failure_x_m": (
+            round(float(np.mean(rel_fail_xs)), 3) if rel_fail_xs else None
+        ),
         "mean_failure_time_sec": (
             round(float(np.mean([f["termination_time_sec"] for f in failure_episodes])), 3)
             if failure_episodes
             else None
         ),
+    }
+
+    evaluation_distribution = {
+        "hurdle_height_m": float(cfg.get("track", {}).get("hurdle_height_m", 0.0)),
+        "hurdle_x_jitter_m": float(cfg.get("env", {}).get("hurdle_x_jitter_m", 0.0)),
+        "nominal_position_probability": float(cfg.get("env", {}).get("nominal_position_probability", 0.20)),
+        "num_episodes": num_episodes,
     }
 
     summary = {
@@ -562,6 +581,7 @@ def main() -> None:
         "total_iterations": total_iterations,
         "eval_episodes": num_episodes,
         "eval_randomized_reset": randomize_reset,
+        "evaluation_distribution": evaluation_distribution,
         "reward_weights": cfg.get("reward_weights", {}),
         "metrics": metrics,
         "failure_summary": failure_summary,
