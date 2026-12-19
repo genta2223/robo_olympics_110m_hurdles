@@ -17,31 +17,59 @@ EVENT_REWARD_NAMES = frozenset(
         "hurdle_knockdown",
         "finish_bonus",
         "fall_penalty",
+        "out_of_lane_penalty",
     }
 )
 
 
+def _moving_gate(env: HurdleEnv) -> torch.Tensor:
+    """Forward-speed gate in [0, 1] to prevent standing-still reward hacking."""
+    return torch.clamp(env.world_lin_vel[:, 0] / 0.75, 0.0, 1.0)
+
+
 def reward_tracking_lin_vel_x(env: HurdleEnv) -> torch.Tensor:
-    err = env.commands[:, 0] - env.base_lin_vel[:, 0]
-    sigma = float(getattr(env, "tracking_sigma", 1.0))
-    return torch.exp(-(err * err) / sigma)
+    """Gaussian tracking of target forward course velocity (sigma = 0.5 m/s)."""
+    err = env.world_lin_vel[:, 0] - env.commands[:, 0]
+    return torch.exp(-((err / 0.5) ** 2))
 
 
 def reward_forward_progress(env: HurdleEnv) -> torch.Tensor:
-    dx = env.base_pos[:, 0] - env.last_base_pos_x
-    return torch.clamp(dx / env.dt, -1.0, 6.0)
+    """Bounded forward velocity progress in [0, 1] to encourage acceleration without overspeed."""
+    target = max(float(env.target_vx), 0.1)
+    return torch.clamp(env.world_lin_vel[:, 0] / target, 0.0, 1.0)
 
 
-def reward_tracking_lin_vel_y(env: HurdleEnv) -> torch.Tensor:
-    """Squared lateral velocity deviation from 0 (use negative weight as penalty)."""
-    err = env.commands[:, 1] - env.base_lin_vel[:, 1]
-    return err * err
+def reward_tracking_heading(env: HurdleEnv) -> torch.Tensor:
+    """Forward-gated heading alignment reward along the +X lane axis."""
+    return _moving_gate(env) * torch.exp(-((env.base_yaw / 0.25) ** 2))
 
 
 def reward_tracking_ang_vel_z(env: HurdleEnv) -> torch.Tensor:
-    """Squared yaw-rate deviation from 0 (use negative weight as penalty)."""
-    err = env.commands[:, 2] - env.base_ang_vel[:, 2]
-    return err * err
+    """Forward-gated positive yaw-rate stability reward."""
+    return _moving_gate(env) * torch.exp(-((env.base_ang_vel[:, 2] / 0.5) ** 2))
+
+
+def reward_tracking_lane(env: HurdleEnv) -> torch.Tensor:
+    """Forward-gated lane centering reward."""
+    scale = max(0.4 * env.lane_half_width, 0.1)
+    return _moving_gate(env) * torch.exp(-((env.base_pos[:, 1] / scale) ** 2))
+
+
+def reward_lateral_velocity(env: HurdleEnv) -> torch.Tensor:
+    """Squared world-frame lateral velocity (use negative weight as penalty)."""
+    return env.world_lin_vel[:, 1] ** 2
+
+
+def reward_tracking_lin_vel_y(env: HurdleEnv) -> torch.Tensor:
+    """Alias for squared lateral velocity deviation (use negative weight as penalty)."""
+    return env.world_lin_vel[:, 1] ** 2
+
+
+def reward_lane_boundary(env: HurdleEnv) -> torch.Tensor:
+    """Quadratic penalty when |y| exceeds 60% of lane half-width."""
+    margin = 0.6 * env.lane_half_width
+    excess = torch.clamp(torch.abs(env.base_pos[:, 1]) - margin, min=0.0)
+    return excess * excess
 
 
 def reward_base_height(env: HurdleEnv) -> torch.Tensor:
@@ -93,7 +121,13 @@ def reward_finish_bonus(env: HurdleEnv) -> torch.Tensor:
 
 
 def reward_fall_penalty(env: HurdleEnv) -> torch.Tensor:
-    return env.fell_buf.to(dtype=torch.float32)
+    """One-shot penalty on physical fall termination (0 on timeout)."""
+    return env.physical_fall_buf.to(dtype=torch.float32)
+
+
+def reward_out_of_lane_penalty(env: HurdleEnv) -> torch.Tensor:
+    """One-shot penalty on sustained lane-exit termination (0 on timeout)."""
+    return env.out_of_lane_buf.to(dtype=torch.float32)
 
 
 def reward_alive_bonus(env: HurdleEnv) -> torch.Tensor:
@@ -103,8 +137,12 @@ def reward_alive_bonus(env: HurdleEnv) -> torch.Tensor:
 REWARD_REGISTRY: Dict[str, Callable[["HurdleEnv"], torch.Tensor]] = {
     "tracking_lin_vel_x": reward_tracking_lin_vel_x,
     "forward_progress": reward_forward_progress,
-    "tracking_lin_vel_y": reward_tracking_lin_vel_y,
+    "tracking_heading": reward_tracking_heading,
     "tracking_ang_vel_z": reward_tracking_ang_vel_z,
+    "tracking_lane": reward_tracking_lane,
+    "lateral_velocity": reward_lateral_velocity,
+    "tracking_lin_vel_y": reward_tracking_lin_vel_y,
+    "lane_boundary": reward_lane_boundary,
     "base_height": reward_base_height,
     "orientation_flat": reward_orientation_flat,
     "lin_vel_z": reward_lin_vel_z,
@@ -118,6 +156,7 @@ REWARD_REGISTRY: Dict[str, Callable[["HurdleEnv"], torch.Tensor]] = {
     "hurdle_knockdown": reward_hurdle_knockdown,
     "finish_bonus": reward_finish_bonus,
     "fall_penalty": reward_fall_penalty,
+    "out_of_lane_penalty": reward_out_of_lane_penalty,
     "alive_bonus": reward_alive_bonus,
 }
 

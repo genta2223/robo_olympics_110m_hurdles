@@ -6,6 +6,7 @@ import argparse
 from datetime import datetime, timezone
 import glob
 import json
+import math
 import os
 import re
 import statistics
@@ -39,9 +40,9 @@ def build_rsl_rl_cfg(cfg: Dict[str, Any], run_id: str) -> Dict[str, Any]:
             "lam": float(ppo.get("lam", 0.95)),
             "learning_rate": float(ppo.get("learning_rate", 1e-3)),
             "max_grad_norm": float(ppo.get("max_grad_norm", 1.0)),
-            "num_learning_epochs": int(ppo.get("num_learning_epochs", 5)),
+            "num_learning_epochs": int(ppo.get("num_learning_epochs", 4)),
             "num_mini_batches": int(ppo.get("num_mini_batches", 4)),
-            "schedule": "adaptive",
+            "schedule": str(ppo.get("schedule", "adaptive")),
             "use_clipped_value_loss": True,
             "value_loss_coef": 1.0,
         },
@@ -71,16 +72,61 @@ def build_rsl_rl_cfg(cfg: Dict[str, Any], run_id: str) -> Dict[str, Any]:
     }
 
 
-class HistoryOnPolicyRunner(OnPolicyRunner):
-    """Thin OnPolicyRunner wrapper that persists per-iteration learning metrics to JSON."""
+def _get_policy_module(runner: OnPolicyRunner) -> Any:
+    return getattr(runner.alg, "actor_critic", None) or getattr(runner.alg, "policy", None)
 
-    def __init__(self, *args: Any, history_path: str, **kwargs: Any) -> None:
+
+def get_action_noise_std(runner: OnPolicyRunner) -> float:
+    """Return current mean action exploration std from the actor-critic policy."""
+    policy = _get_policy_module(runner)
+    if policy is None:
+        return 0.0
+    if hasattr(policy, "std") and isinstance(policy.std, torch.Tensor):
+        return float(policy.std.detach().mean().item())
+    if hasattr(policy, "log_std") and isinstance(policy.log_std, torch.Tensor):
+        return float(torch.exp(policy.log_std.detach()).mean().item())
+    return 0.0
+
+
+def clamp_action_noise_std(runner: OnPolicyRunner, min_std: float = 0.10, max_std: float = 0.80) -> float:
+    """Clamp policy std (or log_std) in-place to prevent exploration noise divergence."""
+    policy = _get_policy_module(runner)
+    if policy is None:
+        return 0.0
+    with torch.no_grad():
+        if hasattr(policy, "std") and isinstance(policy.std, torch.Tensor):
+            policy.std.clamp_(min=min_std, max=max_std)
+            return float(policy.std.mean().item())
+        if hasattr(policy, "log_std") and isinstance(policy.log_std, torch.Tensor):
+            policy.log_std.clamp_(min=math.log(min_std), max=math.log(max_std))
+            return float(torch.exp(policy.log_std).mean().item())
+    return 0.0
+
+
+class HistoryOnPolicyRunner(OnPolicyRunner):
+    """OnPolicyRunner wrapper with noise clamping, best-model saving, and JSON history."""
+
+    def __init__(
+        self,
+        *args: Any,
+        history_path: str,
+        min_noise_std: float = 0.10,
+        max_noise_std: float = 0.80,
+        **kwargs: Any,
+    ) -> None:
         super().__init__(*args, **kwargs)
         self.history_path = history_path
+        self.min_noise_std = float(min_noise_std)
+        self.max_noise_std = float(max_noise_std)
         self.history: List[Dict[str, Any]] = []
+        self.best_mean_reward = float("-inf")
+        self.best_iteration = -1
 
     def log(self, locs: Dict[str, Any], width: int = 80, pad: int = 35) -> None:
+        # Clamp policy action noise std after each PPO update to prevent divergence
+        clamped_std = clamp_action_noise_std(self, self.min_noise_std, self.max_noise_std)
         super().log(locs, width=width, pad=pad)
+
         if hasattr(self.env, "get_episode_stats"):
             stats = self.env.get_episode_stats()
             mean_reward = float(stats["mean_reward"])
@@ -91,14 +137,24 @@ class HistoryOnPolicyRunner(OnPolicyRunner):
             mean_reward = float(statistics.mean(rewbuffer)) if rewbuffer else 0.0
             mean_ep_len = float(statistics.mean(lenbuffer)) if lenbuffer else 0.0
 
+        it = int(locs.get("it", len(self.history)))
         entry = {
-            "iteration": int(locs.get("it", len(self.history))),
+            "iteration": it,
             "mean_reward": mean_reward,
             "mean_episode_length": mean_ep_len,
+            "action_noise_std": clamped_std,
             "value_loss": float(locs.get("mean_value_loss", 0.0)),
             "surrogate_loss": float(locs.get("mean_surrogate_loss", 0.0)),
         }
         self.history.append(entry)
+
+        # Save best checkpoint whenever mean_reward improves (skip first 5 noisy iters)
+        if self.log_dir and it >= 5 and mean_reward > self.best_mean_reward:
+            self.best_mean_reward = mean_reward
+            self.best_iteration = it
+            best_path = os.path.join(self.log_dir, "model_best.pt")
+            self.save(best_path)
+
         if len(self.history) % 10 == 0:
             self.save_history()
 
@@ -169,12 +225,15 @@ def main() -> None:
     train_cfg = build_rsl_rl_cfg(cfg, run_id=run_id)
     history_path = os.path.join(output_dir, "training_history.json")
 
+    ppo_cfg = cfg.get("ppo", {})
     runner = HistoryOnPolicyRunner(
         env,
         train_cfg,
         log_dir=output_dir,
         device=device,
         history_path=history_path,
+        min_noise_std=float(ppo_cfg.get("min_noise_std", 0.10)),
+        max_noise_std=float(ppo_cfg.get("max_noise_std", 0.80)),
     )
 
     if args.resume:
@@ -195,7 +254,15 @@ def main() -> None:
     with open(os.path.join(output_dir, "latest_checkpoint.txt"), "w", encoding="utf-8") as f:
         f.write(os.path.basename(latest))
 
+    best_ckpt = os.path.join(output_dir, "model_best.pt")
+    if os.path.exists(best_ckpt):
+        print(
+            f"[train] Best checkpoint: {best_ckpt} "
+            f"(iter={runner.best_iteration}, mean_reward={runner.best_mean_reward:.3f})"
+        )
+
     print(f"[train] Finished. Latest checkpoint: {latest}")
+    print(f"[train] Final action_noise_std: {get_action_noise_std(runner):.4f}")
     print(f"[train] Training history saved to: {history_path}")
 
 

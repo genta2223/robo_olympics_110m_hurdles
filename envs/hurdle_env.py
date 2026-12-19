@@ -102,8 +102,9 @@ class HurdleEnv:
         self.max_episode_length = int(math.ceil(float(env_cfg["episode_length_s"]) / self.dt))
 
         self.num_actions = len(GO2_JOINT_NAMES)
-        # Obs: ang_vel(3) + proj_grav(3) + commands(3) + dof_pos(12) + dof_vel(12) + actions(12) + hurdle_info(3)
-        self.num_obs = 48
+        # Obs (53): ang_vel(3) + proj_grav(3) + commands(3) + dof_pos(12) + dof_vel(12)
+        #           + actions(12) + course_state(5) + hurdle_info(3)
+        self.num_obs = 53
         self.num_privileged_obs = None
 
         self.action_scale = float(env_cfg.get("action_scale", 0.25))
@@ -111,14 +112,15 @@ class HurdleEnv:
         self.kp = float(env_cfg.get("kp", 20.0))
         self.kv = float(env_cfg.get("kv", 0.5))
         self.target_vx = float(env_cfg.get("target_vx", 1.5))
-        self.tracking_sigma = float(env_cfg.get("tracking_sigma", 1.0))
         self.base_height_target = float(env_cfg.get("base_height_target", 0.32))
         self.start_x = float(env_cfg.get("start_x", -0.45))
 
-        self.term_pitch_rad = math.radians(float(env_cfg.get("termination_pitch_deg", 60.0)))
-        self.term_roll_rad = math.radians(float(env_cfg.get("termination_roll_deg", 60.0)))
-        self.term_base_height = float(env_cfg.get("termination_base_height", 0.14))
-        self.term_lane_half_width = float(env_cfg.get("termination_lane_half_width", 1.15))
+        self.lane_half_width = float(track_cfg.get("lane_width_m", 1.8)) * 0.5
+        self.term_roll_rad = math.radians(float(env_cfg.get("termination_roll_deg", 45.0)))
+        self.term_pitch_rad = math.radians(float(env_cfg.get("termination_pitch_deg", 50.0)))
+        self.term_base_height = float(env_cfg.get("termination_base_height", 0.15))
+        out_of_lane_grace_s = float(env_cfg.get("out_of_lane_grace_s", 0.10))
+        self.out_of_lane_steps_thresh = max(1, int(round(out_of_lane_grace_s / self.dt)))
 
         self.hurdle_knock_cos_thresh = math.cos(
             math.radians(float(env_cfg.get("hurdle_knock_tilt_deg", 35.0)))
@@ -211,6 +213,10 @@ class HurdleEnv:
         self.base_pos = torch.zeros((self.num_envs, 3), device=self.device, dtype=torch.float32)
         self.last_base_pos_x = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.base_quat = torch.zeros((self.num_envs, 4), device=self.device, dtype=torch.float32)
+        self.base_roll = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
+        self.base_pitch = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
+        self.base_yaw = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
+        self.world_lin_vel = torch.zeros((self.num_envs, 3), device=self.device, dtype=torch.float32)
         self.base_lin_vel = torch.zeros((self.num_envs, 3), device=self.device, dtype=torch.float32)
         self.base_ang_vel = torch.zeros((self.num_envs, 3), device=self.device, dtype=torch.float32)
         self.projected_gravity = torch.zeros((self.num_envs, 3), device=self.device, dtype=torch.float32)
@@ -226,6 +232,9 @@ class HurdleEnv:
 
         self.finished_buf = torch.zeros(self.num_envs, device=self.device, dtype=torch.bool)
         self.newly_finished = torch.zeros(self.num_envs, device=self.device, dtype=torch.bool)
+        self.physical_fall_buf = torch.zeros(self.num_envs, device=self.device, dtype=torch.bool)
+        self.out_of_lane_buf = torch.zeros(self.num_envs, device=self.device, dtype=torch.bool)
+        self.out_of_lane_steps = torch.zeros(self.num_envs, device=self.device, dtype=torch.long)
         self.fell_buf = torch.zeros(self.num_envs, device=self.device, dtype=torch.bool)
         self.time_out_buf = torch.zeros(self.num_envs, device=self.device, dtype=torch.bool)
 
@@ -253,9 +262,10 @@ class HurdleEnv:
     def _sync_robot_state(self) -> None:
         self.base_pos[:] = self._to_tensor(self.robot.get_pos())
         self.base_quat[:] = self._to_tensor(self.robot.get_quat())
-        world_lin_vel = self._to_tensor(self.robot.get_vel())
+        self.base_roll[:], self.base_pitch[:], self.base_yaw[:] = quat_to_euler_xyz(self.base_quat)
+        self.world_lin_vel[:] = self._to_tensor(self.robot.get_vel())
         world_ang_vel = self._to_tensor(self.robot.get_ang())
-        self.base_lin_vel[:] = quat_rotate_inverse(self.base_quat, world_lin_vel)
+        self.base_lin_vel[:] = quat_rotate_inverse(self.base_quat, self.world_lin_vel)
         self.base_ang_vel[:] = quat_rotate_inverse(self.base_quat, world_ang_vel)
         self.projected_gravity[:] = quat_rotate_inverse(self.base_quat, self.global_gravity)
         self.dof_pos[:] = self._to_tensor(self.robot.get_dofs_position(dofs_idx_local=self.motors_dof_idx))
@@ -316,6 +326,16 @@ class HurdleEnv:
         return out
 
     def _compute_observations(self) -> None:
+        course_obs = torch.stack(
+            [
+                self.base_pos[:, 1] / max(self.lane_half_width, 0.1),
+                torch.sin(self.base_yaw),
+                torch.cos(self.base_yaw),
+                self.world_lin_vel[:, 0] / 1.5,
+                self.world_lin_vel[:, 1] / 1.5,
+            ],
+            dim=-1,
+        )
         hurdle_obs = self._compute_next_hurdle_obs()
         self.obs_buf = torch.cat(
             [
@@ -325,6 +345,7 @@ class HurdleEnv:
                 (self.dof_pos - self.default_dof_pos) * 1.0,
                 self.dof_vel * 0.05,
                 self.actions,
+                course_obs,
                 hurdle_obs,
             ],
             dim=-1,
@@ -362,6 +383,10 @@ class HurdleEnv:
         self.base_pos[envs_idx] = reset_pos
         self.last_base_pos_x[envs_idx] = reset_pos[:, 0]
         self.base_quat[envs_idx] = reset_quat
+        self.base_roll[envs_idx] = 0.0
+        self.base_pitch[envs_idx] = 0.0
+        self.base_yaw[envs_idx] = 0.0
+        self.world_lin_vel[envs_idx] = 0.0
         self.base_lin_vel[envs_idx] = 0.0
         self.base_ang_vel[envs_idx] = 0.0
         self.projected_gravity[envs_idx] = torch.tensor([0.0, 0.0, -1.0], device=self.device)
@@ -372,6 +397,9 @@ class HurdleEnv:
         self.reset_buf[envs_idx] = False
         self.finished_buf[envs_idx] = False
         self.newly_finished[envs_idx] = False
+        self.physical_fall_buf[envs_idx] = False
+        self.out_of_lane_buf[envs_idx] = False
+        self.out_of_lane_steps[envs_idx] = 0
         self.fell_buf[envs_idx] = False
         self.time_out_buf[envs_idx] = False
 
@@ -419,21 +447,29 @@ class HurdleEnv:
         # Update hurdle knockdown & clearance counters
         self._update_hurdle_metrics()
 
-        # Check finish line crossing and termination criteria
-        roll, pitch, _ = quat_to_euler_xyz(self.base_quat)
-        fell = (
-            (torch.abs(pitch) > self.term_pitch_rad)
-            | (torch.abs(roll) > self.term_roll_rad)
+        # Check finish line crossing and separated termination criteria
+        physical_fall = (
+            (torch.abs(self.base_roll) > self.term_roll_rad)
+            | (torch.abs(self.base_pitch) > self.term_pitch_rad)
             | (self.base_pos[:, 2] < self.term_base_height)
-            | (torch.abs(self.base_pos[:, 1]) > self.term_lane_half_width)
         )
+        outside_lane = torch.abs(self.base_pos[:, 1]) > self.lane_half_width
+        self.out_of_lane_steps = torch.where(
+            outside_lane,
+            self.out_of_lane_steps + 1,
+            torch.zeros_like(self.out_of_lane_steps),
+        )
+        out_of_lane = self.out_of_lane_steps >= self.out_of_lane_steps_thresh
+
         crossed_finish = self.base_pos[:, 0] >= self.finish_line_x
         self.newly_finished[:] = crossed_finish & (~self.finished_buf)
         self.finished_buf |= crossed_finish
-        self.fell_buf[:] = fell
+        self.physical_fall_buf[:] = physical_fall
+        self.out_of_lane_buf[:] = out_of_lane & (~physical_fall)
+        self.fell_buf[:] = self.physical_fall_buf | self.out_of_lane_buf
         self.time_out_buf[:] = self.episode_length_buf >= self.max_episode_length
 
-        self.reset_buf[:] = self.fell_buf | self.time_out_buf | self.finished_buf
+        self.reset_buf[:] = self.physical_fall_buf | self.out_of_lane_buf | self.time_out_buf | self.finished_buf
 
         # Compute modular rewards
         self.rew_buf[:], term_values = compute_rewards(self, self.reward_weights)

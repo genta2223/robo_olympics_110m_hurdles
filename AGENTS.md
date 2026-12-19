@@ -26,17 +26,23 @@ This document defines mandatory engineering, privacy, and repository management 
 
 ## 4. Standard Audit Metrics Schema
 Every evaluation run via `scripts/eval_and_record.py` must emit `reports/audit_logs/{run_id}_summary.json` containing:
-- `run_id`, `stage`, `total_iterations`, `reward_weights`
+- `run_id`, `stage`, `checkpoint_used`, `total_iterations`, `reward_weights`
 - `metrics`:
-  - `completion_rate`
-  - `hurdle_clear_rate`
-  - `knocked_hurdles_avg`
-  - `finish_time_sec`
-  - `fall_rate`
-  - `max_base_height_m`
-  - `mean_torque_norm`
+  - `completion_rate`, `goal_success_rate`
+  - `physical_fall_rate`, `out_of_lane_rate`, `timeout_rate`, `fall_rate`
+  - `hurdle_clear_rate`, `knocked_hurdles_avg`, `finish_time_sec`
+  - `mean_distance_m`, `mean_abs_lateral_error_m`, `mean_abs_heading_error_deg`, `mean_forward_velocity_mps`
+  - `max_base_height_m`, `mean_torque_norm`, `final_action_noise_std`
 
-## 5. Curriculum Progression
+## 5. 監査準備工程（Audit Preparation Pipeline）
+Colab での実験・評価が完了したら、以下の手順で第三者監査（チャッピー）向けの準備を必ず行うこと：
+1. Colab の Cell 5 実行により、軽量な監査ファイル（`{run_id}_summary.json`, `{run_id}_learning_curve.png`）が Google Drive の `/content/drive/MyDrive/PAI2_Hurdles/audit_inbox/` へ自動コピーされる。
+2. ローカル側で最新の監査ファイル（JSON / PNG）を `reports/audit_logs/` へ取り込み、個人情報や大容量バイナリ（`.pt`, `.mp4` 等）が含まれていないことを確認した上で GitHub `main` ブランチへコミット＆Push する。
+3. Push 完了後、チャッピーが直接参照できる GitHub Raw URL 一覧を必ず出力する：
+   - `https://raw.githubusercontent.com/genta2223/robo_olympics_110m_hurdles/main/reports/audit_logs/{run_id}_summary.json`
+   - `https://raw.githubusercontent.com/genta2223/robo_olympics_110m_hurdles/main/reports/audit_logs/{run_id}_learning_curve.png`
+
+## 6. Curriculum Progression
 1. **Stage 0 (`stage0_smoke.yaml`)**: Pipeline verification (50–100 iter, 2 hurdles @ 0.05 m). Verify GPU training, headless EGL MP4 recording, and Drive/JSON output.
 2. **Stage 1 (`stage1_sprint.yaml`)**: High-speed flat-track sprinting on the tartan lane without hurdles.
 3. **Stage 2+ (Future)**: Progressive hurdle height & spacing curriculum up to full Robo-Olympics 110m Hurdles race.

@@ -18,10 +18,10 @@ env:
   tracking_sigma: 1.0
   base_height_target: 0.32
   start_x: -0.45
-  termination_pitch_deg: 60.0
-  termination_roll_deg: 60.0
-  termination_base_height: 0.14
-  termination_lane_half_width: 1.15
+  termination_roll_deg: 45.0
+  termination_pitch_deg: 50.0
+  termination_base_height: 0.15
+  out_of_lane_grace_s: 0.10
   hurdle_knock_tilt_deg: 35.0
   hurdle_knock_disp_m: 0.18
 
@@ -35,24 +35,23 @@ track:
   hurdle_mass_kg: 0.5
 
 reward_weights:
-  tracking_lin_vel_x: 3.0
-  forward_progress: 2.5
-  tracking_lin_vel_y: -0.5
-  tracking_ang_vel_z: -0.4
-  base_height: -2.0
-  orientation_flat: -1.5
-  lin_vel_z: -0.5
-  ang_vel_xy: -0.05
-  action_rate: -0.01
-  torque_l2: -0.0001
-  dof_vel_l2: -0.0005
-  similar_to_default: -0.05
-  lane_center: -0.4
+  tracking_lin_vel_x: 4.0
+  forward_progress: 0.5
+  tracking_heading: 1.0
+  tracking_ang_vel_z: 0.5
+  tracking_lane: 1.5
+  alive_bonus: 0.3
+  lateral_velocity: -1.0
+  lane_boundary: -2.0
+  orientation_flat: -1.0
+  ang_vel_xy: -0.03
+  action_rate: -0.003
+  torque_l2: -0.00003
   hurdle_clearance: 3.0
   hurdle_knockdown: -4.0
   finish_bonus: 15.0
-  fall_penalty: -10.0
-  alive_bonus: 0.0
+  fall_penalty: -5.0
+  out_of_lane_penalty: -5.0
 
 ppo:
   max_iterations: 60

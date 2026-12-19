@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import glob
 import json
+import math
 import os
 import re
 import shutil
@@ -32,7 +33,7 @@ import torch  # noqa: E402
 import yaml  # noqa: E402
 
 from envs.hurdle_env import HurdleEnv  # noqa: E402
-from scripts.train import build_rsl_rl_cfg, find_latest_checkpoint  # noqa: E402
+from scripts.train import build_rsl_rl_cfg, find_latest_checkpoint, get_action_noise_std  # noqa: E402
 
 
 def infer_total_iterations(ckpt_path: str, cfg: Dict[str, Any]) -> int:
@@ -101,6 +102,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--run-dir", type=str, required=True, help="Directory holding checkpoints & video output.")
     parser.add_argument("--checkpoint", type=str, default=None, help="Optional explicit checkpoint .pt path.")
     parser.add_argument("--audit-dir", type=str, default="reports/audit_logs", help="Directory for audit JSON/PNG.")
+    parser.add_argument(
+        "--audit-inbox-dir",
+        type=str,
+        default=None,
+        help="Optional Drive inbox directory (e.g. /content/drive/MyDrive/PAI2_Hurdles/audit_inbox).",
+    )
+    parser.add_argument("--use-best", action="store_true", help="Prefer model_best.pt if present in run_dir.")
     parser.add_argument("--num-episodes", type=int, default=None, help="Override eval episode count.")
     parser.add_argument("--no-video", action="store_true", help="Disable MP4 video recording.")
     parser.add_argument("--device", type=str, default=None, help="Torch device (default: cuda:0 if available).")
@@ -119,7 +127,12 @@ def main() -> None:
     sim_fps = max(1, int(round(1.0 / float(cfg["env"]["dt"]))))
     video_fps = min(int(eval_cfg.get("video_fps", sim_fps)), sim_fps)
 
-    ckpt_path = resolve_checkpoint(args.run_dir, args.checkpoint)
+    explicit_ckpt = args.checkpoint
+    if explicit_ckpt is None and args.use_best:
+        best_candidate = os.path.join(args.run_dir, "model_best.pt")
+        if os.path.exists(best_candidate):
+            explicit_ckpt = best_candidate
+    ckpt_path = resolve_checkpoint(args.run_dir, explicit_ckpt)
     total_iterations = infer_total_iterations(ckpt_path, cfg)
     device = args.device or ("cuda:0" if torch.cuda.is_available() else "cpu")
 
@@ -139,11 +152,18 @@ def main() -> None:
     train_cfg = build_rsl_rl_cfg(cfg, run_id=args.run_id)
     runner = OnPolicyRunner(env, train_cfg, log_dir=None, device=device)
     runner.load(ckpt_path)
+    final_action_noise_std = get_action_noise_std(runner)
     policy = runner.get_inference_policy(device=device)
 
-    completed_count = 0
-    fall_count = 0
+    goal_success_count = 0
+    physical_fall_count = 0
+    out_of_lane_count = 0
+    timeout_count = 0
     finish_times: List[float] = []
+    episode_distances: List[float] = []
+    abs_lateral_errors: List[float] = []
+    abs_heading_errors_deg: List[float] = []
+    forward_velocities: List[float] = []
     total_hurdles_faced = 0
     total_hurdles_cleared = 0
     knocked_per_episode: List[int] = []
@@ -166,6 +186,9 @@ def main() -> None:
                 if base_z > max_base_height:
                     max_base_height = base_z
                 torque_norms.append(float(torch.linalg.norm(env.torques[0]).item()))
+                abs_lateral_errors.append(abs(float(env.base_pos[0, 1].item())))
+                abs_heading_errors_deg.append(abs(math.degrees(float(env.base_yaw[0].item()))))
+                forward_velocities.append(float(env.world_lin_vel[0, 0].item()))
 
                 if recording_this_ep:
                     env.update_tracking_camera(env_idx=0)
@@ -187,13 +210,21 @@ def main() -> None:
             imageio.mimsave(mp4_path, recorded_frames, fps=video_fps)
             print(f"[eval] Saved headless MP4 video ({len(recorded_frames)} frames @ {video_fps} fps): {mp4_path}")
 
+        episode_distances.append(max(0.0, float(env.base_pos[0, 0].item() - env.start_x)))
+
         finished = bool(env.finished_buf[0].item())
-        fell = bool(env.fell_buf[0].item())
+        physical_fall = bool(env.physical_fall_buf[0].item())
+        out_of_lane = bool(env.out_of_lane_buf[0].item())
+
         if finished:
-            completed_count += 1
+            goal_success_count += 1
             finish_times.append(float(env.episode_length_buf[0].item()) * env.dt)
-        if fell:
-            fall_count += 1
+        elif physical_fall:
+            physical_fall_count += 1
+        elif out_of_lane:
+            out_of_lane_count += 1
+        else:
+            timeout_count += 1
 
         if env.num_hurdles > 0:
             cleared = int(env.hurdle_cleared[0].sum().item())
@@ -204,8 +235,19 @@ def main() -> None:
         else:
             knocked_per_episode.append(0)
 
+    denom = max(num_episodes, 1)
+    goal_success_rate = round(goal_success_count / denom, 4)
+    physical_fall_rate = round(physical_fall_count / denom, 4)
+    out_of_lane_rate = round(out_of_lane_count / denom, 4)
+    timeout_rate = round(timeout_count / denom, 4)
+
     metrics = {
-        "completion_rate": round(completed_count / max(num_episodes, 1), 4),
+        "completion_rate": goal_success_rate,
+        "goal_success_rate": goal_success_rate,
+        "physical_fall_rate": physical_fall_rate,
+        "out_of_lane_rate": out_of_lane_rate,
+        "timeout_rate": timeout_rate,
+        "fall_rate": round((physical_fall_count + out_of_lane_count) / denom, 4),
         "hurdle_clear_rate": (
             round(total_hurdles_cleared / total_hurdles_faced, 4)
             if total_hurdles_faced > 0
@@ -213,14 +255,21 @@ def main() -> None:
         ),
         "knocked_hurdles_avg": round(float(np.mean(knocked_per_episode)), 4),
         "finish_time_sec": round(float(np.mean(finish_times)), 4) if finish_times else None,
-        "fall_rate": round(fall_count / max(num_episodes, 1), 4),
+        "mean_distance_m": round(float(np.mean(episode_distances)), 4) if episode_distances else 0.0,
+        "mean_abs_lateral_error_m": round(float(np.mean(abs_lateral_errors)), 4) if abs_lateral_errors else 0.0,
+        "mean_abs_heading_error_deg": (
+            round(float(np.mean(abs_heading_errors_deg)), 4) if abs_heading_errors_deg else 0.0
+        ),
+        "mean_forward_velocity_mps": round(float(np.mean(forward_velocities)), 4) if forward_velocities else 0.0,
         "max_base_height_m": round(max_base_height, 4),
         "mean_torque_norm": round(float(np.mean(torque_norms)), 4) if torque_norms else 0.0,
+        "final_action_noise_std": round(final_action_noise_std, 4),
     }
 
     summary = {
         "run_id": args.run_id,
         "stage": stage,
+        "checkpoint_used": os.path.basename(ckpt_path),
         "total_iterations": total_iterations,
         "reward_weights": cfg.get("reward_weights", {}),
         "metrics": metrics,
@@ -239,9 +288,18 @@ def main() -> None:
     # Generate learning curve PNG in audit_dir and mirror to run_dir
     history_path = os.path.join(args.run_dir, "training_history.json")
     audit_png_path = os.path.join(args.audit_dir, f"{args.run_id}_learning_curve.png")
-    if plot_learning_curve(history_path, audit_png_path, run_id=args.run_id, stage=stage):
+    curve_generated = plot_learning_curve(history_path, audit_png_path, run_id=args.run_id, stage=stage)
+    if curve_generated:
         shutil.copy2(audit_png_path, os.path.join(args.run_dir, f"{args.run_id}_learning_curve.png"))
         print(f"[eval] Saved learning curve PNG: {audit_png_path}")
+
+    # Copy lightweight audit files into Drive audit_inbox if requested
+    if args.audit_inbox_dir:
+        os.makedirs(args.audit_inbox_dir, exist_ok=True)
+        shutil.copy2(audit_json_path, os.path.join(args.audit_inbox_dir, f"{args.run_id}_summary.json"))
+        if curve_generated:
+            shutil.copy2(audit_png_path, os.path.join(args.audit_inbox_dir, f"{args.run_id}_learning_curve.png"))
+        print(f"[eval] Copied audit artifacts to inbox: {args.audit_inbox_dir}")
 
     print(f"[eval] Saved audit summary JSON: {audit_json_path}")
     print(json.dumps(summary, indent=2))

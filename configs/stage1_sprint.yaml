@@ -1,6 +1,6 @@
-# Stage 1: Flat-Track High-Speed Sprint Configuration (A100 Optimized)
-# Purpose: Train fast, stable straight-line sprinting on the flat tartan track
-#          without standing-still reward hacking.
+# Stage 1: Flat-Track High-Speed Sprint Configuration (A100 Optimized, Post-Audit v2)
+# Purpose: Train stable straight-line sprinting inside the tartan lane with
+#          bounded exploration noise, course-frame observations, and forward-gated alignment rewards.
 
 stage: "stage1_sprint"
 seed: 42
@@ -15,13 +15,12 @@ env:
   kp: 25.0
   kv: 0.6
   target_vx: 1.5
-  tracking_sigma: 1.0
   base_height_target: 0.32
   start_x: -0.45
-  termination_pitch_deg: 55.0
-  termination_roll_deg: 55.0
-  termination_base_height: 0.14
-  termination_lane_half_width: 1.15
+  termination_roll_deg: 45.0
+  termination_pitch_deg: 50.0
+  termination_base_height: 0.15
+  out_of_lane_grace_s: 0.10
   hurdle_knock_tilt_deg: 35.0
   hurdle_knock_disp_m: 0.18
 
@@ -35,46 +34,48 @@ track:
   hurdle_mass_kg: 0.8
 
 reward_weights:
-  tracking_lin_vel_x: 3.5
-  forward_progress: 3.0
-  tracking_lin_vel_y: -0.5
-  tracking_ang_vel_z: -0.4
-  base_height: -2.0
-  orientation_flat: -1.5
-  lin_vel_z: -0.5
-  ang_vel_xy: -0.05
-  action_rate: -0.01
-  torque_l2: -0.0001
-  dof_vel_l2: -0.0005
-  similar_to_default: -0.05
-  lane_center: -0.5
+  tracking_lin_vel_x: 4.0
+  forward_progress: 0.5
+  tracking_heading: 1.0
+  tracking_ang_vel_z: 0.5
+  tracking_lane: 1.5
+  alive_bonus: 0.3
+  lateral_velocity: -1.0
+  lane_boundary: -2.0
+  orientation_flat: -1.0
+  ang_vel_xy: -0.03
+  action_rate: -0.003
+  torque_l2: -0.00003
+  finish_bonus: 25.0
+  fall_penalty: -5.0
+  out_of_lane_penalty: -5.0
   hurdle_clearance: 0.0
   hurdle_knockdown: 0.0
-  finish_bonus: 25.0
-  fall_penalty: -10.0
-  alive_bonus: 0.0
 
 ppo:
-  max_iterations: 300
-  num_steps_per_env: 24
-  save_interval: 100
+  max_iterations: 500
+  num_steps_per_env: 32
+  save_interval: 25
   policy_hidden_dims: [512, 256, 128]
   critic_hidden_dims: [512, 256, 128]
   activation: "elu"
-  init_noise_std: 1.0
-  learning_rate: 1.0e-3
-  clip_param: 0.2
-  entropy_coef: 0.01
-  num_learning_epochs: 5
+  init_noise_std: 0.5
+  min_noise_std: 0.10
+  max_noise_std: 0.80
+  learning_rate: 3.0e-4
+  schedule: "adaptive"
+  clip_param: 0.15
+  entropy_coef: 0.001
+  num_learning_epochs: 4
   num_mini_batches: 4
   gamma: 0.99
   lam: 0.95
-  desired_kl: 0.01
-  max_grad_norm: 1.0
+  desired_kl: 0.008
+  max_grad_norm: 0.5
 
 eval:
   num_eval_episodes: 4
-  max_steps: 600
+  max_steps: 750
   video_fps: 50
   camera_res: [640, 480]
   camera_offset: [0.6, -2.8, 0.9]
