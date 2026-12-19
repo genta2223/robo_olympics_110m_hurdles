@@ -349,6 +349,7 @@ def main() -> None:
 
     train_section = cfg.get("train", {})
     train_randomize_reset = bool(train_section.get("randomize_reset", False))
+    train_use_position_mixture = bool(train_section.get("use_position_mixture", False))
 
     backend = gs.gpu if device.startswith("cuda") and torch.cuda.is_available() else gs.cpu
     gs.init(backend=backend, logging_level="warning")
@@ -360,6 +361,7 @@ def main() -> None:
         add_camera=False,
         auto_reset=True,
         randomize_reset=train_randomize_reset,
+        use_position_mixture=train_use_position_mixture,
     )
     train_cfg = build_rsl_rl_cfg(cfg, run_id=run_id)
     history_path = os.path.join(output_dir, "training_history.json")
@@ -404,6 +406,7 @@ def main() -> None:
         "parent_checkpoint": parent_checkpoint,
         "config_path": args.config,
         "train_randomize_reset": train_randomize_reset,
+        "train_use_position_mixture": train_use_position_mixture,
         "num_obs": env.num_obs,
     }
     with open(os.path.join(output_dir, "run_metadata.json"), "w", encoding="utf-8") as f:
@@ -412,7 +415,8 @@ def main() -> None:
     max_iters = int(cfg["ppo"]["max_iterations"])
     print(
         f"[train] Starting run_id={run_id} | stage={stage} | envs={env.num_envs} | obs={env.num_obs} | "
-        f"iters={max_iters} | randomize_reset={train_randomize_reset} | dir={output_dir}"
+        f"iters={max_iters} | randomize_reset={train_randomize_reset} | "
+        f"use_position_mixture={train_use_position_mixture} | dir={output_dir}"
     )
     runner.learn(num_learning_iterations=max_iters, init_at_random_ep_len=True)
     runner.save_history()

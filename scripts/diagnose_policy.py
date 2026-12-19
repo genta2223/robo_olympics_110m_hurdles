@@ -111,10 +111,11 @@ def _run_parallel_condition(
     mean_rel_fail_x = (
         round(float(snap_rel_x[failed_mask].mean().item()), 4) if bool(failed_mask.any().item()) else None
     )
+    y_pre_count = int(pre_recorded.sum().item())
     neg_y_pre_rate = (
-        round(float((y_pre[pre_recorded] < 0.0).float().mean().item()), 4) if bool(pre_recorded.any().item()) else None
+        round(float((y_pre[pre_recorded] < 0.0).float().mean().item()), 4) if y_pre_count > 0 else None
     )
-    mean_y_pre_m = round(float(y_pre[pre_recorded].mean().item()), 4) if bool(pre_recorded.any().item()) else None
+    mean_y_pre_m = round(float(y_pre[pre_recorded].mean().item()), 4) if y_pre_count > 0 else None
 
     return {
         "num_trials": B,
@@ -130,6 +131,7 @@ def _run_parallel_condition(
         "hurdle_bypass_rate": round(float(snap_bypass.float().mean().item()), 4),
         "physical_fall_rate": round(float(snap_phys_fall.float().mean().item()), 4),
         "out_of_lane_rate": round(float(snap_ool.float().mean().item()), 4),
+        "y_pre_count": y_pre_count,
         "neg_y_pre_rate": neg_y_pre_rate,
         "mean_y_pre_m": mean_y_pre_m,
         "mean_relative_failure_x_m": mean_rel_fail_x,
@@ -137,15 +139,22 @@ def _run_parallel_condition(
 
 
 def _print_markdown_summary(report: Dict[str, Any]) -> None:
-    print("\n### E01: 8cm Position Sweep (jitter=0.0, N=100 each)")
-    print("| x_m | clean_clear | jump_clear | contact | knockdown | neg_y_pre_rate | mean_y_pre_m | rel_fail_x |")
-    print("|---:|---:|---:|---:|---:|---:|---:|---:|")
+    print("\n### E01: 8cm Position Sweep (jitter=0.0, paired seed=8100, N=100 each)")
+    print("| x_m | clean_clear | jump_clear | contact | knockdown | y_pre_n | neg_y_pre_rate | mean_y_pre_m | rel_fail_x |")
+    print("|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
     for row in report["E01_position_sweep"]:
         print(
             f"| {row['physical_x_m']:.2f} | {row['clean_clear_rate']:.2f} | {row['jump_clear_rate']:.2f} | "
             f"{row['hurdle_contact_rate']:.2f} | {row['hurdle_knockdown_rate']:.2f} | "
-            f"{row['neg_y_pre_rate']} | {row['mean_y_pre_m']} | {row['mean_relative_failure_x_m']} |"
+            f"{row['y_pre_count']} | {row['neg_y_pre_rate']} | {row['mean_y_pre_m']} | {row['mean_relative_failure_x_m']} |"
         )
+    s1 = report["E01_summary"]
+    print(
+        f"\n**E01_summary**: equal_pos_mean={s1['equal_position_mean']:.4f}, "
+        f"min={s1['min_clean_rate']:.4f}, max={s1['max_clean_rate']:.4f}, "
+        f"gap={s1['position_gap']:.4f}, weak_two_mean={s1['weak_two_mean']:.4f}, "
+        f"strong_four_mean={s1['strong_four_mean']:.4f}"
+    )
 
     e02 = report["E02_alignment_2x2"]
     print(f"\n### E02: 8cm Physical x Presented 2x2 Alignment (D_alignment = {e02['D_alignment']:.4f})")
@@ -228,9 +237,10 @@ def main() -> None:
     runner_008.load(args.checkpoint)
     policy_008 = runner_008.get_inference_policy(device=device)
 
-    print("[diagnose] Running E01 (8cm position sweep)...")
+    paired_seed = 8100
+    print(f"[diagnose] Running E01 (8cm position sweep, paired seed={paired_seed})...")
     e01_results: List[Dict[str, Any]] = []
-    for idx, x_pos in enumerate(E01_POSITIONS):
+    for x_pos in E01_POSITIONS:
         res = _run_parallel_condition(
             env=env_008,
             policy=policy_008,
@@ -239,13 +249,29 @@ def main() -> None:
             jitter_m=0.0,
             nominal_prob=1.0,
             presented_x=None,
-            seed=1000 + idx,
+            seed=paired_seed,
         )
         e01_results.append(res)
 
-    print("[diagnose] Running E02 (8cm 2x2 physical x presented alignment)...")
+    e01_by_x = {round(r["physical_x_m"], 2): r["clean_clear_rate"] for r in e01_results}
+    e01_rates = [r["clean_clear_rate"] for r in e01_results]
+    e01_min = min(e01_rates)
+    e01_max = max(e01_rates)
+    e01_summary = {
+        "paired_seed": paired_seed,
+        "equal_position_mean": round(sum(e01_rates) / len(e01_rates), 4),
+        "min_clean_rate": round(e01_min, 4),
+        "max_clean_rate": round(e01_max, 4),
+        "position_gap": round(e01_max - e01_min, 4),
+        "weak_two_mean": round((e01_by_x[4.85] + e01_by_x[5.30]) / 2.0, 4),
+        "strong_four_mean": round(
+            (e01_by_x[5.00] + e01_by_x[5.05] + e01_by_x[5.10] + e01_by_x[5.15]) / 4.0, 4
+        ),
+    }
+
+    print(f"[diagnose] Running E02 (8cm 2x2 physical x presented alignment, paired seed={paired_seed})...")
     e02_cells: Dict[str, Dict[str, Any]] = {}
-    for idx, (cell_name, phys_x, obs_x) in enumerate(E02_PAIRS):
+    for cell_name, phys_x, obs_x in E02_PAIRS:
         e02_cells[cell_name] = _run_parallel_condition(
             env=env_008,
             policy=policy_008,
@@ -254,7 +280,7 @@ def main() -> None:
             jitter_m=0.0,
             nominal_prob=1.0,
             presented_x=obs_x,
-            seed=2000 + idx,
+            seed=paired_seed,
         )
     p_LL = e02_cells["LL"]["clean_clear_rate"]
     p_LR = e02_cells["LR"]["clean_clear_rate"]
@@ -314,6 +340,7 @@ def main() -> None:
         "config": args.config,
         "num_trials_per_condition": args.num_envs,
         "E01_position_sweep": e01_results,
+        "E01_summary": e01_summary,
         "E02_alignment_2x2": {
             "D_alignment": d_alignment,
             "cells": e02_cells,

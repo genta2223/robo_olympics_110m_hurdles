@@ -811,6 +811,43 @@ class TestHurdleClearance(unittest.TestCase):
             else:
                 self.assertEqual(col_max, 0.0, f"Obs col {col} must NOT change under diagnostic_presented_x")
 
+    def test_23_sample_hurdle_positions_mixture_and_validation(self) -> None:
+        """sample_hurdle_positions respects mixture proportions in [4.70, 5.30] and rejects prob sum != 1.0."""
+        torch.manual_seed(49)
+        env = _build_hurdle_test_env(num_envs=1, hurdle_positions=[5.0])
+        env.use_position_mixture = True
+        env.position_sampling_cfg = {
+            "uniform_probability": 0.60,
+            "nominal_probability": 0.20,
+            "uniform_range_m": [4.70, 5.30],
+            "nominal_x_m": 5.00,
+            "weak_bands": [
+                {"name": "A", "probability": 0.10, "x_min_m": 4.80, "x_max_m": 4.92},
+                {"name": "B", "probability": 0.10, "x_min_m": 5.24, "x_max_m": 5.30},
+            ],
+        }
+
+        samples = env.sample_hurdle_positions(n_reset=20000, hx_nom=5.0)
+        self.assertGreaterEqual(float(samples.min().item()), 4.70 - 1e-6)
+        self.assertLessEqual(float(samples.max().item()), 5.30 + 1e-6)
+
+        # Exact nominal 5.00m fraction ~ 0.20
+        nom_frac = float((samples == 5.00).float().mean().item())
+        self.assertAlmostEqual(nom_frac, 0.20, delta=0.02)
+
+        # Band A [4.80, 4.92]: 0.10 + 0.60 * (0.12 / 0.60) = 0.22
+        band_a_frac = float(((samples >= 4.80) & (samples <= 4.92)).float().mean().item())
+        self.assertAlmostEqual(band_a_frac, 0.22, delta=0.02)
+
+        # Band B [5.24, 5.30]: 0.10 + 0.60 * (0.06 / 0.60) = 0.16
+        band_b_frac = float(((samples >= 5.24) & (samples <= 5.30)).float().mean().item())
+        self.assertAlmostEqual(band_b_frac, 0.16, delta=0.02)
+
+        # Invalid probability sum != 1.0 must raise ValueError
+        env.position_sampling_cfg["uniform_probability"] = 0.50
+        with self.assertRaises(ValueError):
+            env.sample_hurdle_positions(n_reset=100, hx_nom=5.0)
+
 
 if __name__ == "__main__":
     unittest.main()

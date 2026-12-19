@@ -149,10 +149,13 @@ class HurdleEnv:
         add_camera: bool = False,
         auto_reset: bool = True,
         randomize_reset: bool = False,
+        use_position_mixture: bool = False,
     ) -> None:
         self.cfg = cfg
         self.auto_reset = auto_reset
         self.randomize_reset = randomize_reset
+        self.use_position_mixture = bool(use_position_mixture)
+        self.position_sampling_cfg: Dict[str, Any] = dict(cfg.get("position_sampling", {}))
         env_cfg = cfg["env"]
         track_cfg = cfg["track"]
         eval_cfg = cfg.get("eval", {})
@@ -463,6 +466,52 @@ class HurdleEnv:
     def set_hurdle_x_jitter(self, jitter_m: float) -> None:
         """Dynamically update per-env hurdle X randomization half-range for curriculum learning."""
         self.hurdle_x_jitter_m = max(0.0, float(jitter_m))
+
+    def sample_hurdle_positions(self, n_reset: int, hx_nom: float) -> torch.Tensor:
+        """Sample per-env hurdle X positions from a validated mixture distribution (prob sum == 1.0)."""
+        ps = getattr(self, "position_sampling_cfg", {}) or {}
+        p_uniform = float(ps.get("uniform_probability", 0.0))
+        p_nominal = float(ps.get("nominal_probability", 0.0))
+        weak_bands = list(ps.get("weak_bands", []))
+
+        total_prob = p_uniform + p_nominal + sum(float(b.get("probability", 0.0)) for b in weak_bands)
+        if abs(total_prob - 1.0) > 1e-5:
+            raise ValueError(
+                f"position_sampling probabilities must sum to 1.0 (got {total_prob:.6f})."
+            )
+
+        u_range = ps.get("uniform_range_m", [hx_nom - self.hurdle_x_jitter_m, hx_nom + self.hurdle_x_jitter_m])
+        u_min, u_max = float(u_range[0]), float(u_range[1])
+        nom_x = float(ps.get("nominal_x_m", hx_nom))
+
+        draw = torch.rand(n_reset, device=self.device, dtype=torch.float32)
+        out = torch.full((n_reset,), nom_x, device=self.device, dtype=torch.float32)
+
+        cum = 0.0
+        if p_uniform > 0.0:
+            mask = (draw >= cum) & (draw < cum + p_uniform)
+            u_vals = u_min + torch.rand(n_reset, device=self.device, dtype=torch.float32) * (u_max - u_min)
+            out = torch.where(mask, u_vals, out)
+            cum += p_uniform
+
+        if p_nominal > 0.0:
+            mask = (draw >= cum) & (draw < cum + p_nominal)
+            out = torch.where(mask, torch.full_like(out, nom_x), out)
+            cum += p_nominal
+
+        for idx, band in enumerate(weak_bands):
+            p_b = float(band.get("probability", 0.0))
+            if p_b <= 0.0:
+                continue
+            b_min = float(band["x_min_m"])
+            b_max = float(band["x_max_m"])
+            is_last = idx == len(weak_bands) - 1
+            mask = (draw >= cum) if is_last else ((draw >= cum) & (draw < cum + p_b))
+            b_vals = b_min + torch.rand(n_reset, device=self.device, dtype=torch.float32) * (b_max - b_min)
+            out = torch.where(mask, b_vals, out)
+            cum += p_b
+
+        return out
 
     def _to_tensor(self, arr: Any) -> torch.Tensor:
         if isinstance(arr, torch.Tensor):
@@ -990,7 +1039,9 @@ class HurdleEnv:
 
         for h_idx, entity in enumerate(self.track.hurdle_entities):
             hx_nom, hy, hz = self.track.hurdle_init_positions[h_idx]
-            if self.hurdle_x_jitter_m > 0.0:
+            if getattr(self, "use_position_mixture", False) and getattr(self, "position_sampling_cfg", None):
+                hx_env = self.sample_hurdle_positions(n_reset, hx_nom)
+            elif self.hurdle_x_jitter_m > 0.0:
                 jitter = (torch.rand(n_reset, device=self.device) * 2.0 - 1.0) * self.hurdle_x_jitter_m
                 keep_nom = torch.rand(n_reset, device=self.device) < self.nominal_position_probability
                 hx_env = torch.where(keep_nom, torch.full_like(jitter, hx_nom), hx_nom + jitter)
