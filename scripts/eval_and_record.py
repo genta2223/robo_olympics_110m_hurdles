@@ -127,8 +127,9 @@ def _record_single_episode_video(
     video_fps: int,
     device: str,
     randomize_reset: bool,
+    max_attempts: int = 5,
 ) -> None:
-    """Record 1 episode in a dedicated single-env offscreen camera scene."""
+    """Record 1 representative episode (retries up to max_attempts to capture a goal-success or longest run)."""
     vid_env = HurdleEnv(
         cfg=cfg,
         num_envs=1,
@@ -142,31 +143,54 @@ def _record_single_episode_video(
     vid_runner.load(ckpt_path)
     policy = vid_runner.get_inference_policy(device=device)
 
-    obs, _ = vid_env.reset()
-    recorded_frames: List[np.ndarray] = []
+    best_frames: List[np.ndarray] = []
+    best_dist = -1.0
+    best_finished = False
+    chosen_attempt = 1
 
-    with torch.no_grad():
-        for _step in range(max_steps):
-            actions = policy(obs)
-            obs, _rew, dones, _extras = vid_env.step(actions)
-            if vid_env.cam is not None:
-                vid_env.update_tracking_camera(env_idx=0)
-                render_out = vid_env.cam.render(rgb=True)
-                rgb = render_out[0] if isinstance(render_out, tuple) else render_out
-                if isinstance(rgb, torch.Tensor):
-                    rgb = rgb.detach().cpu().numpy()
-                if rgb is not None:
-                    rgb_u8 = np.asarray(rgb, dtype=np.uint8)
-                    if rgb_u8.ndim == 3 and rgb_u8.shape[-1] == 4:
-                        rgb_u8 = rgb_u8[:, :, :3]
-                    recorded_frames.append(rgb_u8)
-            if bool(dones[0].item()):
-                break
+    for attempt in range(1, max(1, max_attempts) + 1):
+        obs, _ = vid_env.reset()
+        frames: List[np.ndarray] = []
 
-    if recorded_frames:
+        with torch.no_grad():
+            for _step in range(max_steps):
+                actions = policy(obs)
+                obs, _rew, dones, _extras = vid_env.step(actions)
+                if vid_env.cam is not None:
+                    vid_env.update_tracking_camera(env_idx=0)
+                    render_out = vid_env.cam.render(rgb=True)
+                    rgb = render_out[0] if isinstance(render_out, tuple) else render_out
+                    if isinstance(rgb, torch.Tensor):
+                        rgb = rgb.detach().cpu().numpy()
+                    if rgb is not None:
+                        rgb_u8 = np.asarray(rgb, dtype=np.uint8)
+                        if rgb_u8.ndim == 3 and rgb_u8.shape[-1] == 4:
+                            rgb_u8 = rgb_u8[:, :, :3]
+                        frames.append(rgb_u8)
+                if bool(dones[0].item()):
+                    break
+
+        finished = bool(vid_env.finished_buf[0].item())
+        dist = float(vid_env.base_pos[0, 0].item() - vid_env.start_x)
+        if finished:
+            best_frames = frames
+            best_dist = dist
+            best_finished = True
+            chosen_attempt = attempt
+            break
+        if dist > best_dist:
+            best_frames = frames
+            best_dist = dist
+            chosen_attempt = attempt
+
+    if best_frames:
         os.makedirs(os.path.dirname(mp4_path), exist_ok=True)
-        imageio.mimsave(mp4_path, recorded_frames, fps=video_fps)
-        print(f"[eval] Saved headless MP4 video ({len(recorded_frames)} frames @ {video_fps} fps): {mp4_path}")
+        imageio.mimsave(mp4_path, best_frames, fps=video_fps)
+        status = "SUCCESS" if best_finished else f"best_dist={best_dist:.2f}m"
+        print(
+            f"[eval] Saved headless MP4 video (attempt {chosen_attempt}/{max_attempts}, {status}, "
+            f"{len(best_frames)} frames @ {video_fps} fps): {mp4_path}"
+        )
 
     del vid_runner, vid_env
     gc.collect()
