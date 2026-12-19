@@ -31,11 +31,19 @@ class _MockScene:
 
 
 class _MockLink:
-    def __init__(self, pos: torch.Tensor) -> None:
+    def __init__(self, pos: torch.Tensor, quat: torch.Tensor | None = None) -> None:
         self.pos = pos
+        self.quat = (
+            quat
+            if quat is not None
+            else torch.tensor([1.0, 0.0, 0.0, 0.0], dtype=torch.float32).unsqueeze(0).repeat(pos.shape[0], 1)
+        )
 
     def get_pos(self) -> torch.Tensor:
         return self.pos.clone()
+
+    def get_quat(self) -> torch.Tensor:
+        return self.quat.clone()
 
 
 class _MockHurdleEntity:
@@ -433,6 +441,24 @@ class TestHurdleClearance(unittest.TestCase):
         self.assertFalse(bool(env.hurdle_flight_rewarded.any().item()))
         self.assertEqual(int(env.hurdle_relax_steps.sum().item()), 0)
         self.assertEqual(int(env.all_feet_airborne_steps.sum().item()), 0)
+
+    def test_9_calf_fallback_rotated_foot_offset(self) -> None:
+        """When using *_calf fallback, local [0, 0, -0.213] offset is rotated by calf quaternion."""
+        env = _build_hurdle_test_env()
+        # Simulate calf link at z=0.233 with identity quat -> foot at z=0.020 (grounded <= 0.035)
+        env.foot_local_offset_tensor = torch.tensor([[0.0, 0.0, -0.213]] * 4, dtype=torch.float32)
+        for i in range(4):
+            env.robot.foot_links[i].pos[0] = torch.tensor([4.0, 0.0, 0.233], dtype=torch.float32)
+            env.robot.foot_links[i].quat[0] = torch.tensor([1.0, 0.0, 0.0, 0.0], dtype=torch.float32)
+        feet_upright = env._read_foot_positions()
+        self.assertAlmostEqual(feet_upright[0, 0, 2].item(), 0.020, places=4)
+
+        # Rotate calf +90 deg around +Y: local (0, 0, -0.213) -> world (-0.213, 0, 0)
+        s = math.sqrt(0.5)
+        env.robot.foot_links[0].quat[0] = torch.tensor([s, 0.0, s, 0.0], dtype=torch.float32)
+        feet_pitched = env._read_foot_positions()
+        self.assertAlmostEqual(feet_pitched[0, 0, 0].item(), 4.0 - 0.213, places=4)
+        self.assertAlmostEqual(feet_pitched[0, 0, 2].item(), 0.233, places=4)
 
 
 if __name__ == "__main__":

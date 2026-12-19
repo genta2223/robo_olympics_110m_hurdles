@@ -36,6 +36,15 @@ GO2_FOOT_LINK_NAMES: List[str] = [
     "RR_foot",
 ]
 
+GO2_CALF_LINK_NAMES: List[str] = [
+    "FL_calf",
+    "FR_calf",
+    "RL_calf",
+    "RR_calf",
+]
+
+GO2_CALF_TO_FOOT_OFFSET: Tuple[float, float, float] = (0.0, 0.0, -0.213)
+
 GO2_DEFAULT_JOINT_ANGLES: Dict[str, float] = {
     "FL_hip_joint": 0.0,
     "FR_hip_joint": 0.0,
@@ -50,6 +59,16 @@ GO2_DEFAULT_JOINT_ANGLES: Dict[str, float] = {
     "RL_calf_joint": -1.5,
     "RR_calf_joint": -1.5,
 }
+
+
+def quat_rotate(q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+    """Rotate vector v by quaternion q (w, x, y, z)."""
+    q_w = q[:, 0:1]
+    q_vec = q[:, 1:4]
+    a = v * (2.0 * q_w * q_w - 1.0)
+    b = torch.cross(q_vec, v, dim=-1) * q_w * 2.0
+    c = q_vec * torch.sum(q_vec * v, dim=-1, keepdim=True) * 2.0
+    return a + b + c
 
 
 def quat_rotate_inverse(q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
@@ -230,8 +249,21 @@ class HurdleEnv:
         self.robot.set_dofs_kp([self.kp] * self.num_actions, dofs_idx_local=self.motors_dof_idx)
         self.robot.set_dofs_kv([self.kv] * self.num_actions, dofs_idx_local=self.motors_dof_idx)
 
-        # Resolve 4 foot links (FL, FR, RL, RR)
-        self.foot_links: List[Any] = [self.robot.get_link(name) for name in GO2_FOOT_LINK_NAMES]
+        # Resolve 4 foot links (prefer FL/FR/RL/RR_foot; fallback to *_calf + local foot offset)
+        self.foot_links: List[Any] = []
+        foot_offsets: List[Tuple[float, float, float]] = []
+        for foot_name, calf_name in zip(GO2_FOOT_LINK_NAMES, GO2_CALF_LINK_NAMES):
+            try:
+                link = self.robot.get_link(foot_name)
+                offset = (0.0, 0.0, 0.0)
+            except Exception:
+                link = self.robot.get_link(calf_name)
+                offset = GO2_CALF_TO_FOOT_OFFSET
+            self.foot_links.append(link)
+            foot_offsets.append(offset)
+        self.foot_local_offset_tensor = torch.tensor(
+            foot_offsets, device=self.device, dtype=torch.float32
+        )  # (4, 3)
 
         self.default_dof_pos = torch.tensor(
             [GO2_DEFAULT_JOINT_ANGLES[name] for name in GO2_JOINT_NAMES],
@@ -353,7 +385,15 @@ class HurdleEnv:
         return t
 
     def _read_foot_positions(self) -> torch.Tensor:
-        pos_list = [self._to_tensor(link.get_pos()) for link in self.foot_links]
+        pos_list: List[torch.Tensor] = []
+        offsets = getattr(self, "foot_local_offset_tensor", None)
+        for i, link in enumerate(self.foot_links):
+            l_pos = self._to_tensor(link.get_pos())
+            if offsets is not None and bool(torch.any(offsets[i] != 0.0).item()):
+                l_quat = self._to_tensor(link.get_quat())
+                local_off = offsets[i].unsqueeze(0).expand(l_pos.shape[0], 3)
+                l_pos = l_pos + quat_rotate(l_quat, local_off)
+            pos_list.append(l_pos)
         return torch.stack(pos_list, dim=1)  # (N, 4, 3)
 
     def _sync_robot_state(self) -> None:
