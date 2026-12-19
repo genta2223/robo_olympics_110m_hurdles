@@ -183,7 +183,12 @@ def main() -> None:
     steady_state_velocities: List[float] = []
     steady_start_step = int(round(2.0 / env.dt))
     total_hurdles_faced = 0
+    total_hurdles_geometric_pass = 0
     total_hurdles_cleared = 0
+    total_hurdles_jump_cleared = 0
+    total_hurdles_contacted = 0
+    total_hurdles_knocked = 0
+    total_hurdles_bypassed = 0
     knocked_per_episode: List[int] = []
     max_base_height = 0.0
     torque_norms: List[float] = []
@@ -282,10 +287,19 @@ def main() -> None:
             )
 
         if env.num_hurdles > 0:
+            geom_passed = int(env.hurdle_geometric_pass[0].sum().item())
             cleared = int(env.hurdle_cleared[0].sum().item())
+            jump_cleared = int(env.hurdle_jump_cleared[0].sum().item())
+            contacted = int(env.hurdle_contacted[0].sum().item())
             knocked = int(env.hurdle_knocked[0].sum().item())
+            bypassed = int(env.hurdle_bypassed[0].sum().item())
             total_hurdles_faced += env.num_hurdles
+            total_hurdles_geometric_pass += geom_passed
             total_hurdles_cleared += cleared
+            total_hurdles_jump_cleared += jump_cleared
+            total_hurdles_contacted += contacted
+            total_hurdles_knocked += knocked
+            total_hurdles_bypassed += bypassed
             knocked_per_episode.append(knocked)
         else:
             knocked_per_episode.append(0)
@@ -305,6 +319,36 @@ def main() -> None:
         "fall_rate": round((physical_fall_count + out_of_lane_count) / denom, 4),
         "hurdle_clear_rate": (
             round(total_hurdles_cleared / total_hurdles_faced, 4)
+            if total_hurdles_faced > 0
+            else None
+        ),
+        "geometric_pass_rate": (
+            round(total_hurdles_geometric_pass / total_hurdles_faced, 4)
+            if total_hurdles_faced > 0
+            else None
+        ),
+        "clean_clear_rate": (
+            round(total_hurdles_cleared / total_hurdles_faced, 4)
+            if total_hurdles_faced > 0
+            else None
+        ),
+        "jump_clear_rate": (
+            round(total_hurdles_jump_cleared / total_hurdles_faced, 4)
+            if total_hurdles_faced > 0
+            else None
+        ),
+        "hurdle_contact_rate": (
+            round(total_hurdles_contacted / total_hurdles_faced, 4)
+            if total_hurdles_faced > 0
+            else None
+        ),
+        "hurdle_knockdown_rate": (
+            round(total_hurdles_knocked / total_hurdles_faced, 4)
+            if total_hurdles_faced > 0
+            else None
+        ),
+        "hurdle_bypass_rate": (
+            round(total_hurdles_bypassed / total_hurdles_faced, 4)
             if total_hurdles_faced > 0
             else None
         ),

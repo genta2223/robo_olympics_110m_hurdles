@@ -19,6 +19,7 @@ class TrackArtifacts:
     hurdle_entities: List[Any] = field(default_factory=list)
     hurdle_init_positions: List[Tuple[float, float, float]] = field(default_factory=list)
     hurdle_height_m: float = 0.0
+    hurdle_width_m: float = 1.4
     finish_line_x: float = 8.0
 
 
@@ -202,5 +203,6 @@ def build_track(scene: gs.Scene, track_cfg: Dict[str, Any]) -> TrackArtifacts:
         hurdle_entities=hurdle_entities,
         hurdle_init_positions=hurdle_init_positions,
         hurdle_height_m=hurdle_height if hurdle_entities else 0.0,
+        hurdle_width_m=hurdle_width,
         finish_line_x=finish_line_x,
     )

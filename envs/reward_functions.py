@@ -13,11 +13,29 @@ if TYPE_CHECKING:
 # Event-based rewards are applied once per event (not scaled by dt).
 EVENT_REWARD_NAMES = frozenset(
     {
+        "jump_takeoff",
+        "jump_flight",
+        "foot_clearance",
+        "landing_stability",
         "hurdle_clearance",
+        "jump_clearance_bonus",
+        "hurdle_contact",
         "hurdle_knockdown",
+        "hurdle_bypass",
         "finish_bonus",
         "fall_penalty",
         "out_of_lane_penalty",
+    }
+)
+
+# Continuous terms temporarily relaxed during hurdle takeoff / flight / landing phases.
+PHASE_RELAXED_REWARDS = frozenset(
+    {
+        "tracking_lin_vel_x",
+        "orientation_flat",
+        "ang_vel_xy",
+        "action_rate",
+        "torque_l2",
     }
 )
 
@@ -110,12 +128,52 @@ def reward_lane_center(env: HurdleEnv) -> torch.Tensor:
     return env.base_pos[:, 1] ** 2
 
 
+# --- Stage 2 Hurdle Jumping & Clearance Pulse Rewards ---
+
+
+def reward_jump_takeoff(env: HurdleEnv) -> torch.Tensor:
+    """One-shot pulse per hurdle for explosive takeoff in the approach window."""
+    return env.newly_takeoff
+
+
+def reward_jump_flight(env: HurdleEnv) -> torch.Tensor:
+    """One-shot pulse per hurdle for >=3-step full-airborne flight over the bar."""
+    return env.newly_flight
+
+
+def reward_foot_clearance(env: HurdleEnv) -> torch.Tensor:
+    """First-time valid foot crossing clearance score (4 feet sum up to 1.0 * weight)."""
+    return env.newly_foot_clearance_score
+
+
+def reward_landing_stability(env: HurdleEnv) -> torch.Tensor:
+    """One-shot landing posture & forward speed retention score after 0.30s window."""
+    return env.newly_landing_stability_score
+
+
 def reward_hurdle_clearance(env: HurdleEnv) -> torch.Tensor:
+    """One-shot reward on finalized strict clean clearance."""
     return env.newly_cleared_count.to(dtype=torch.float32)
 
 
+def reward_jump_clearance_bonus(env: HurdleEnv) -> torch.Tensor:
+    """Extra one-shot bonus when strict clearance included full-airborne jump flight."""
+    return env.newly_jump_cleared_count.to(dtype=torch.float32)
+
+
+def reward_hurdle_contact(env: HurdleEnv) -> torch.Tensor:
+    """One-shot penalty on first hurdle contact/disturbance."""
+    return env.newly_contacted_count.to(dtype=torch.float32)
+
+
 def reward_hurdle_knockdown(env: HurdleEnv) -> torch.Tensor:
+    """One-shot penalty on hurdle knockdown."""
     return env.newly_knocked_count.to(dtype=torch.float32)
+
+
+def reward_hurdle_bypass(env: HurdleEnv) -> torch.Tensor:
+    """One-shot penalty on lateral hurdle bypass."""
+    return env.newly_bypassed_count.to(dtype=torch.float32)
 
 
 def reward_finish_bonus(env: HurdleEnv) -> torch.Tensor:
@@ -154,8 +212,15 @@ REWARD_REGISTRY: Dict[str, Callable[["HurdleEnv"], torch.Tensor]] = {
     "dof_vel_l2": reward_dof_vel_l2,
     "similar_to_default": reward_similar_to_default,
     "lane_center": reward_lane_center,
+    "jump_takeoff": reward_jump_takeoff,
+    "jump_flight": reward_jump_flight,
+    "foot_clearance": reward_foot_clearance,
+    "landing_stability": reward_landing_stability,
     "hurdle_clearance": reward_hurdle_clearance,
+    "jump_clearance_bonus": reward_jump_clearance_bonus,
+    "hurdle_contact": reward_hurdle_contact,
     "hurdle_knockdown": reward_hurdle_knockdown,
+    "hurdle_bypass": reward_hurdle_bypass,
     "finish_bonus": reward_finish_bonus,
     "fall_penalty": reward_fall_penalty,
     "out_of_lane_penalty": reward_out_of_lane_penalty,
@@ -170,6 +235,7 @@ def compute_rewards(
     """Compute total step reward and per-term breakdown from config weights."""
     total_reward = torch.zeros(env.num_envs, device=env.device, dtype=torch.float32)
     term_values: Dict[str, torch.Tensor] = {}
+    phase_scales: Dict[str, torch.Tensor] = getattr(env, "phase_scales", {})
 
     for name, weight in reward_weights.items():
         w = float(weight)
@@ -183,6 +249,8 @@ def compute_rewards(
         raw = REWARD_REGISTRY[name](env)
         scale = w if name in EVENT_REWARD_NAMES else (w * env.dt)
         weighted = raw * scale
+        if name in PHASE_RELAXED_REWARDS and name in phase_scales:
+            weighted = weighted * phase_scales[name]
         total_reward += weighted
         term_values[name] = weighted
 
