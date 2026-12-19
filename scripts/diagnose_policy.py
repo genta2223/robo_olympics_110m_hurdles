@@ -6,6 +6,7 @@ import argparse
 import copy
 import gc
 import json
+import math
 import os
 import shutil
 import sys
@@ -151,6 +152,7 @@ def _print_markdown_summary(report: Dict[str, Any]) -> None:
     s1 = report["E01_summary"]
     print(
         f"\n**E01_summary**: equal_pos_mean={s1['equal_position_mean']:.4f}, "
+        f"bottom3_mean={s1['bottom3_mean']:.4f}, std={s1['position_std']:.4f}, "
         f"min={s1['min_clean_rate']:.4f}, max={s1['max_clean_rate']:.4f}, "
         f"gap={s1['position_gap']:.4f}, weak_two_mean={s1['weak_two_mean']:.4f}, "
         f"strong_four_mean={s1['strong_four_mean']:.4f}"
@@ -255,11 +257,16 @@ def main() -> None:
 
     e01_by_x = {round(r["physical_x_m"], 2): r["clean_clear_rate"] for r in e01_results}
     e01_rates = [r["clean_clear_rate"] for r in e01_results]
-    e01_min = min(e01_rates)
-    e01_max = max(e01_rates)
+    e01_sorted = sorted(e01_rates)
+    e01_mean = sum(e01_rates) / len(e01_rates)
+    e01_std = math.sqrt(sum((r - e01_mean) ** 2 for r in e01_rates) / len(e01_rates))
+    e01_min = e01_sorted[0]
+    e01_max = e01_sorted[-1]
     e01_summary = {
         "paired_seed": paired_seed,
-        "equal_position_mean": round(sum(e01_rates) / len(e01_rates), 4),
+        "equal_position_mean": round(e01_mean, 4),
+        "bottom3_mean": round(sum(e01_sorted[:3]) / 3.0, 4),
+        "position_std": round(e01_std, 4),
         "min_clean_rate": round(e01_min, 4),
         "max_clean_rate": round(e01_max, 4),
         "position_gap": round(e01_max - e01_min, 4),

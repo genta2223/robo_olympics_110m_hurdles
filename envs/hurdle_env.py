@@ -168,10 +168,10 @@ class HurdleEnv:
 
         self.num_actions = len(GO2_JOINT_NAMES)
         obs_cfg = cfg.get("observations", {})
-        # Obs: 53 (base + course + next hurdle) or 68 (+15 near-hurdle & per-foot dims)
+        # Obs: 53 (base + course + next hurdle), 68 (+15 near-hurdle & foot dims), or 78 (+10 time/phase dims)
         self.num_obs = int(obs_cfg.get("num_obs", 53))
-        if self.num_obs not in (53, 68):
-            raise ValueError(f"Unsupported observations.num_obs={self.num_obs}; expected 53 or 68.")
+        if self.num_obs not in (53, 68, 78):
+            raise ValueError(f"Unsupported observations.num_obs={self.num_obs}; expected 53, 68, or 78.")
         self.num_privileged_obs = None
 
         self.action_scale = float(env_cfg.get("action_scale", 0.25))
@@ -362,6 +362,9 @@ class HurdleEnv:
         self.foot_in_contact = torch.ones((self.num_envs, 4), device=self.device, dtype=torch.bool)
         self.prev_foot_in_contact = torch.ones((self.num_envs, 4), device=self.device, dtype=torch.bool)
         self.all_feet_airborne_steps = torch.zeros(self.num_envs, device=self.device, dtype=torch.long)
+        self.hind_liftoff_age = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
+        self.foot_state_age = torch.zeros((self.num_envs, 4), device=self.device, dtype=torch.float32)
+        self.foot_vz = torch.zeros((self.num_envs, 4), device=self.device, dtype=torch.float32)
 
         self.commands = torch.zeros((self.num_envs, 3), device=self.device, dtype=torch.float32)
         self.commands[:, 0] = self.target_vx
@@ -551,12 +554,25 @@ class HurdleEnv:
         self.dof_vel[:] = self._to_tensor(self.robot.get_dofs_velocity(dofs_idx_local=self.motors_dof_idx))
 
         self.foot_pos[:] = self._read_foot_positions()
+        self.foot_vz[:] = (self.foot_pos[:, :, 2] - self.prev_foot_pos[:, :, 2]) / self.dt
         self.foot_in_contact[:] = self.foot_pos[:, :, 2] <= self.foot_contact_height_thresh
         all_airborne = ~self.foot_in_contact.any(dim=1)
         self.all_feet_airborne_steps = torch.where(
             all_airborne,
             self.all_feet_airborne_steps + 1,
             torch.zeros_like(self.all_feet_airborne_steps),
+        )
+        hind_liftoff = self.prev_foot_in_contact[:, 2:].any(dim=1) & (~self.foot_in_contact[:, 2:].any(dim=1))
+        self.hind_liftoff_age[:] = torch.where(
+            hind_liftoff,
+            torch.zeros_like(self.hind_liftoff_age),
+            torch.clamp(self.hind_liftoff_age + self.dt, max=0.50),
+        )
+        same_contact = self.foot_in_contact == self.prev_foot_in_contact
+        self.foot_state_age[:] = torch.where(
+            same_contact,
+            torch.clamp(self.foot_state_age + self.dt, max=0.30),
+            torch.zeros_like(self.foot_state_age),
         )
 
     def _reset_phase_scales(self) -> None:
@@ -979,7 +995,7 @@ class HurdleEnv:
             course_obs,
             hurdle_obs,
         ]
-        if self.num_obs == 68:
+        if self.num_obs >= 68:
             bar_z = float(self.track.hurdle_height_m)
             rel_dx = target_hx - self.base_pos[:, 0]
             near_dx = torch.where(has_active, torch.clamp(rel_dx / 1.0, -1.0, 1.0), torch.zeros_like(rel_dx)).unsqueeze(1)
@@ -997,6 +1013,24 @@ class HurdleEnv:
             )
             foot_contact = self.foot_in_contact.to(dtype=torch.float32)
             obs_parts.extend([near_dx, base_vz, base_z_dev, foot_rel_dx, foot_clear_margin, foot_contact])
+
+        if self.num_obs == 78:
+            vx_safe = torch.clamp(self.world_lin_vel[:, 0], min=0.50)
+            rel_dx = target_hx - self.base_pos[:, 0]
+            time_to_hurdle = torch.where(
+                has_active,
+                torch.clamp(rel_dx / vx_safe, -0.30, 1.00),
+                torch.zeros_like(rel_dx),
+            ).unsqueeze(1)
+            hind_age_norm = torch.clamp(self.hind_liftoff_age / 0.50, 0.0, 1.0).unsqueeze(1)
+            contact_sign = torch.where(
+                self.foot_in_contact,
+                torch.ones_like(self.foot_state_age),
+                -torch.ones_like(self.foot_state_age),
+            )
+            signed_foot_age = torch.clamp((contact_sign * self.foot_state_age) / 0.30, -1.0, 1.0)
+            foot_vz_norm = torch.clamp(self.foot_vz / 3.0, -1.0, 1.0)
+            obs_parts.extend([time_to_hurdle, hind_age_norm, signed_foot_age, foot_vz_norm])
 
         self.obs_buf = torch.cat(obs_parts, dim=-1)
 
@@ -1094,6 +1128,9 @@ class HurdleEnv:
         self.foot_in_contact[envs_idx] = True
         self.prev_foot_in_contact[envs_idx] = True
         self.all_feet_airborne_steps[envs_idx] = 0
+        self.hind_liftoff_age[envs_idx] = 0.0
+        self.foot_state_age[envs_idx] = 0.0
+        self.foot_vz[envs_idx] = 0.0
 
         if self.num_hurdles > 0:
             self.hurdle_foot_passed[envs_idx] = False

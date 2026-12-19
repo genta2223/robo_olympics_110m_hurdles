@@ -269,6 +269,9 @@ def _build_hurdle_test_env(
     env.foot_in_contact = torch.ones((num_envs, 4), dtype=torch.bool)
     env.prev_foot_in_contact = torch.ones((num_envs, 4), dtype=torch.bool)
     env.all_feet_airborne_steps = torch.zeros(num_envs, dtype=torch.long)
+    env.hind_liftoff_age = torch.zeros(num_envs, dtype=torch.float32)
+    env.foot_state_age = torch.zeros((num_envs, 4), dtype=torch.float32)
+    env.foot_vz = torch.zeros((num_envs, 4), dtype=torch.float32)
 
     env.hurdle_foot_passed = torch.zeros((num_envs, num_hurdles, 4), dtype=torch.bool)
     env.hurdle_foot_clear_rewarded = torch.zeros((num_envs, num_hurdles, 4), dtype=torch.bool)
@@ -847,6 +850,63 @@ class TestHurdleClearance(unittest.TestCase):
         env.position_sampling_cfg["uniform_probability"] = 0.50
         with self.assertRaises(ValueError):
             env.sample_hurdle_positions(n_reset=100, hx_nom=5.0)
+
+    def test_24_obs_78_phase_features_and_68_to_78_transfer(self) -> None:
+        """78-dim obs has valid ranges, diagnostic_presented_x alignment on col 68, and exact 68->78 transfer."""
+        env = _build_hurdle_test_env(num_envs=2, hurdle_positions=[4.90], hurdle_height_m=0.08, num_obs=78)
+        env.robot.pos[:] = torch.tensor([4.40, 0.05, 0.35])
+        env.robot.vel[:] = torch.tensor([1.40, 0.0, 0.10])
+        for i, fx in enumerate((4.55, 4.55, 4.25, 4.25)):
+            env.robot.foot_links[i].pos[:] = torch.tensor([fx, 0.12 if i % 2 == 0 else -0.12, 0.02])
+
+        # Step 1: grounded -> positive signed_foot_state_age
+        obs1, _, _, _ = env.step(torch.zeros((2, 12)))
+        self.assertEqual(obs1.shape, (2, 78))
+        self.assertGreaterEqual(float(obs1[:, 68].min().item()), -0.30)
+        self.assertLessEqual(float(obs1[:, 68].max().item()), 1.00)
+        self.assertGreaterEqual(float(obs1[:, 69].min().item()), 0.0)
+        self.assertLessEqual(float(obs1[:, 69].max().item()), 1.0)
+        self.assertGreater(float(obs1[0, 70].item()), 0.0)  # grounded age > 0
+
+        # Step 2: hind feet lift off -> hind_liftoff_age resets to 0.0, foot_vz > 0
+        env.robot.foot_links[2].pos[:, 2] = 0.08
+        env.robot.foot_links[3].pos[:, 2] = 0.08
+        obs2, _, _, _ = env.step(torch.zeros((2, 12)))
+        self.assertAlmostEqual(float(obs2[0, 69].item()), 0.0, places=5)
+        self.assertGreater(float(obs2[0, 76].item()), 0.0)  # RL foot_vz > 0
+        self.assertGreater(float(obs2[0, 77].item()), 0.0)  # RR foot_vz > 0
+
+        # Step 3: hind feet remain airborne -> hind_liftoff_age advances by dt/0.50, signed age negative
+        obs3, _, _, _ = env.step(torch.zeros((2, 12)))
+        self.assertAlmostEqual(float(obs3[0, 69].item()), 0.02 / 0.50, places=5)
+        self.assertLess(float(obs3[0, 72].item()), 0.0)  # RL airborne age < 0
+
+        # Verify diagnostic_presented_x updates col 68 (time_to_hurdle) + cols 50, 53, 56..59 ONLY
+        obs_base = obs3.clone()
+        env.diagnostic_presented_x = torch.tensor([5.10, 5.10], dtype=torch.float32)
+        env._compute_observations()
+        diff = torch.abs(env.obs_buf - obs_base)
+        changed_cols = {50, 53, 56, 57, 58, 59, 68}
+        for col in range(78):
+            col_max = float(diff[:, col].max().item())
+            if col in changed_cols:
+                self.assertGreater(col_max, 0.01, f"Expected obs col {col} to change under diagnostic_presented_x")
+            else:
+                self.assertEqual(col_max, 0.0, f"Obs col {col} must NOT change under diagnostic_presented_x")
+
+        # Verify 68 -> 78 zero-padded Actor transfer preserves exact output (< 1e-5 diff)
+        torch.manual_seed(50)
+        actor_68 = nn.Sequential(nn.Linear(68, 64), nn.ELU(), nn.Linear(64, 12))
+        actor_78 = nn.Sequential(nn.Linear(78, 64), nn.ELU(), nn.Linear(64, 12))
+        adapted_sd, expanded_keys = expand_state_dict_obs_dim(actor_68.state_dict(), actor_78.state_dict())
+        actor_78.load_state_dict(adapted_sd, strict=True)
+        self.assertEqual(len(expanded_keys), 1)
+
+        x68 = torch.randn(16, 68)
+        x78 = torch.cat([x68, torch.randn(16, 10) * 5.0], dim=-1)
+        with torch.no_grad():
+            max_diff = torch.max(torch.abs(actor_78(x78) - actor_68(x68))).item()
+        self.assertLess(max_diff, 1e-5)
 
 
 if __name__ == "__main__":
