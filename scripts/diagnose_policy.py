@@ -140,7 +140,8 @@ def _run_parallel_condition(
 
 
 def _print_markdown_summary(report: Dict[str, Any]) -> None:
-    print("\n### E01: 8cm Position Sweep (jitter=0.0, paired seed=8100, N=100 each)")
+    dh = float(report.get("diagnostic_height_m", 0.08))
+    print(f"\n### E01: {dh*100:.1f}cm Position Sweep (jitter=0.0, paired seed=8100, N={report['num_trials_per_condition']} each)")
     print("| x_m | clean_clear | jump_clear | contact | knockdown | y_pre_n | neg_y_pre_rate | mean_y_pre_m | rel_fail_x |")
     print("|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
     for row in report["E01_position_sweep"]:
@@ -159,7 +160,7 @@ def _print_markdown_summary(report: Dict[str, Any]) -> None:
     )
 
     e02 = report["E02_alignment_2x2"]
-    print(f"\n### E02: 8cm Physical x Presented 2x2 Alignment (D_alignment = {e02['D_alignment']:.4f})")
+    print(f"\n### E02: {dh*100:.1f}cm Physical x Presented 2x2 Alignment (D_alignment = {e02['D_alignment']:.4f})")
     print("| cell | phys_x | obs_x | clean_clear | jump_clear | contact |")
     print("|:---|---:|---:|---:|---:|---:|")
     for cell_name in ("LL", "LR", "RL", "RR"):
@@ -169,10 +170,14 @@ def _print_markdown_summary(report: Dict[str, Any]) -> None:
             f"{r['clean_clear_rate']:.2f} | {r['jump_clear_rate']:.2f} | {r['hurdle_contact_rate']:.2f} |"
         )
 
-    print("\n### E04 (10cm Zero-Shot) & E07 (8cm Wide Jitter 0.30m)")
+    print("\n### E04 (10cm Narrow), E07 (8cm Wide), & E10 (10cm Wide)")
     print("| test | height_m | jitter_m | clean_clear | jump_clear | contact | knockdown | phys_fall | rel_fail_x |")
     print("|:---|---:|---:|---:|---:|---:|---:|---:|---:|")
-    for label, r in [("E04_10cm_zeroshot", report["E04_10cm_zeroshot"]), ("E07_8cm_jitter_030", report["E07_8cm_jitter_030"])]:
+    for label, r in [
+        ("E04_10cm_zeroshot", report["E04_10cm_zeroshot"]),
+        ("E07_8cm_jitter_030", report["E07_8cm_jitter_030"]),
+        ("E10_10cm_jitter_030", report["E10_10cm_jitter_030"]),
+    ]:
         print(
             f"| {label} | {r['hurdle_height_m']:.3f} | {r['jitter_m']:.2f} | {r['clean_clear_rate']:.2f} | "
             f"{r['jump_clear_rate']:.2f} | {r['hurdle_contact_rate']:.2f} | {r['hurdle_knockdown_rate']:.2f} | "
@@ -196,6 +201,12 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--num-envs", type=int, default=100, help="Parallel trials per diagnostic condition.")
     parser.add_argument("--max-steps", type=int, default=600, help="Max simulation steps per trial.")
+    parser.add_argument(
+        "--diagnostic-height",
+        type=float,
+        default=0.08,
+        help="Hurdle height in meters for E01 (9-point sweep) and E02 (2x2 alignment).",
+    )
     parser.add_argument(
         "--output-json",
         type=str,
@@ -221,79 +232,98 @@ def main() -> None:
     backend = gs.gpu if device.startswith("cuda") and torch.cuda.is_available() else gs.cpu
     gs.init(backend=backend, logging_level="warning")
 
-    # --- Scene 1: 8cm hurdle (reused for E01, E02, E07) ---
-    cfg_008 = copy.deepcopy(base_cfg)
-    cfg_008["track"]["hurdle_height_m"] = 0.08
-    cfg_008["track"]["hurdle_positions"] = [5.0]
-    env_008 = HurdleEnv(
-        cfg=cfg_008,
-        num_envs=args.num_envs,
-        device=device,
-        show_viewer=False,
-        add_camera=False,
-        auto_reset=False,
-        randomize_reset=True,
-    )
-    train_cfg = build_rsl_rl_cfg(cfg_008, run_id="diagnose_008")
-    runner_008 = OnPolicyRunner(env_008, copy.deepcopy(train_cfg), log_dir=None, device=device)
-    runner_008.load(args.checkpoint)
-    policy_008 = runner_008.get_inference_policy(device=device)
-
+    diag_height = float(args.diagnostic_height)
     paired_seed = 8100
-    print(f"[diagnose] Running E01 (8cm position sweep, paired seed={paired_seed})...")
+    train_cfg = build_rsl_rl_cfg(base_cfg, run_id="diagnose")
+
+    def _make_env_and_policy(height_m: float):
+        cfg_h = copy.deepcopy(base_cfg)
+        cfg_h["track"]["hurdle_height_m"] = float(height_m)
+        cfg_h["track"]["hurdle_positions"] = [5.0]
+        env_h = HurdleEnv(
+            cfg=cfg_h,
+            num_envs=args.num_envs,
+            device=device,
+            show_viewer=False,
+            add_camera=False,
+            auto_reset=False,
+            randomize_reset=True,
+        )
+        runner_h = OnPolicyRunner(env_h, copy.deepcopy(train_cfg), log_dir=None, device=device)
+        runner_h.load(args.checkpoint)
+        policy_h = runner_h.get_inference_policy(device=device)
+        return env_h, runner_h, policy_h
+
+    def _run_e01_e02(env_h: HurdleEnv, policy_h: Any):
+        print(f"[diagnose] Running E01 ({diag_height*100:.1f}cm position sweep, paired seed={paired_seed})...")
+        e01_res: List[Dict[str, Any]] = []
+        for x_pos in E01_POSITIONS:
+            e01_res.append(
+                _run_parallel_condition(
+                    env=env_h,
+                    policy=policy_h,
+                    max_steps=args.max_steps,
+                    nominal_x=x_pos,
+                    jitter_m=0.0,
+                    nominal_prob=1.0,
+                    presented_x=None,
+                    seed=paired_seed,
+                )
+            )
+        e01_by_x = {round(r["physical_x_m"], 2): r["clean_clear_rate"] for r in e01_res}
+        e01_rates = [r["clean_clear_rate"] for r in e01_res]
+        e01_sorted = sorted(e01_rates)
+        e01_mean = sum(e01_rates) / len(e01_rates)
+        e01_std = math.sqrt(sum((r - e01_mean) ** 2 for r in e01_rates) / len(e01_rates))
+        e01_sum = {
+            "paired_seed": paired_seed,
+            "diagnostic_height_m": diag_height,
+            "equal_position_mean": round(e01_mean, 4),
+            "bottom3_mean": round(sum(e01_sorted[:3]) / 3.0, 4),
+            "position_std": round(e01_std, 4),
+            "min_clean_rate": round(e01_sorted[0], 4),
+            "max_clean_rate": round(e01_sorted[-1], 4),
+            "position_gap": round(e01_sorted[-1] - e01_sorted[0], 4),
+            "weak_two_mean": round((e01_by_x[4.85] + e01_by_x[5.30]) / 2.0, 4),
+            "strong_four_mean": round(
+                (e01_by_x[5.00] + e01_by_x[5.05] + e01_by_x[5.10] + e01_by_x[5.15]) / 4.0, 4
+            ),
+        }
+
+        print(f"[diagnose] Running E02 ({diag_height*100:.1f}cm 2x2 alignment, paired seed={paired_seed})...")
+        e02_c: Dict[str, Dict[str, Any]] = {}
+        for cell_name, phys_x, obs_x in E02_PAIRS:
+            e02_c[cell_name] = _run_parallel_condition(
+                env=env_h,
+                policy=policy_h,
+                max_steps=args.max_steps,
+                nominal_x=phys_x,
+                jitter_m=0.0,
+                nominal_prob=1.0,
+                presented_x=obs_x,
+                seed=paired_seed,
+            )
+        d_align = round(
+            (
+                e02_c["LL"]["clean_clear_rate"]
+                + e02_c["RR"]["clean_clear_rate"]
+                - e02_c["LR"]["clean_clear_rate"]
+                - e02_c["RL"]["clean_clear_rate"]
+            )
+            / 2.0,
+            4,
+        )
+        return e01_res, e01_sum, e02_c, d_align
+
     e01_results: List[Dict[str, Any]] = []
-    for x_pos in E01_POSITIONS:
-        res = _run_parallel_condition(
-            env=env_008,
-            policy=policy_008,
-            max_steps=args.max_steps,
-            nominal_x=x_pos,
-            jitter_m=0.0,
-            nominal_prob=1.0,
-            presented_x=None,
-            seed=paired_seed,
-        )
-        e01_results.append(res)
-
-    e01_by_x = {round(r["physical_x_m"], 2): r["clean_clear_rate"] for r in e01_results}
-    e01_rates = [r["clean_clear_rate"] for r in e01_results]
-    e01_sorted = sorted(e01_rates)
-    e01_mean = sum(e01_rates) / len(e01_rates)
-    e01_std = math.sqrt(sum((r - e01_mean) ** 2 for r in e01_rates) / len(e01_rates))
-    e01_min = e01_sorted[0]
-    e01_max = e01_sorted[-1]
-    e01_summary = {
-        "paired_seed": paired_seed,
-        "equal_position_mean": round(e01_mean, 4),
-        "bottom3_mean": round(sum(e01_sorted[:3]) / 3.0, 4),
-        "position_std": round(e01_std, 4),
-        "min_clean_rate": round(e01_min, 4),
-        "max_clean_rate": round(e01_max, 4),
-        "position_gap": round(e01_max - e01_min, 4),
-        "weak_two_mean": round((e01_by_x[4.85] + e01_by_x[5.30]) / 2.0, 4),
-        "strong_four_mean": round(
-            (e01_by_x[5.00] + e01_by_x[5.05] + e01_by_x[5.10] + e01_by_x[5.15]) / 4.0, 4
-        ),
-    }
-
-    print(f"[diagnose] Running E02 (8cm 2x2 physical x presented alignment, paired seed={paired_seed})...")
+    e01_summary: Dict[str, Any] = {}
     e02_cells: Dict[str, Dict[str, Any]] = {}
-    for cell_name, phys_x, obs_x in E02_PAIRS:
-        e02_cells[cell_name] = _run_parallel_condition(
-            env=env_008,
-            policy=policy_008,
-            max_steps=args.max_steps,
-            nominal_x=phys_x,
-            jitter_m=0.0,
-            nominal_prob=1.0,
-            presented_x=obs_x,
-            seed=paired_seed,
-        )
-    p_LL = e02_cells["LL"]["clean_clear_rate"]
-    p_LR = e02_cells["LR"]["clean_clear_rate"]
-    p_RL = e02_cells["RL"]["clean_clear_rate"]
-    p_RR = e02_cells["RR"]["clean_clear_rate"]
-    d_alignment = round((p_LL + p_RR - p_LR - p_RL) / 2.0, 4)
+    d_alignment = 0.0
+
+    # --- Scene 1: 8cm hurdle (E07, plus E01/E02 when diagnostic_height == 0.08) ---
+    env_008, runner_008, policy_008 = _make_env_and_policy(0.08)
+    if abs(diag_height - 0.08) < 1e-6:
+        e01_results, e01_summary, e02_cells, d_alignment = _run_e01_e02(env_008, policy_008)
 
     print("[diagnose] Running E07 (8cm wide jitter 0.30m)...")
     e07_result = _run_parallel_condition(
@@ -306,30 +336,17 @@ def main() -> None:
         presented_x=None,
         seed=7000,
     )
-
     del runner_008, env_008
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
-    # --- Scene 2: 10cm hurdle (E04 zero-shot) ---
-    print("[diagnose] Running E04 (10cm zero-shot, jitter=0.15m)...")
-    cfg_010 = copy.deepcopy(base_cfg)
-    cfg_010["track"]["hurdle_height_m"] = 0.10
-    cfg_010["track"]["hurdle_positions"] = [5.0]
-    env_010 = HurdleEnv(
-        cfg=cfg_010,
-        num_envs=args.num_envs,
-        device=device,
-        show_viewer=False,
-        add_camera=False,
-        auto_reset=False,
-        randomize_reset=True,
-    )
-    runner_010 = OnPolicyRunner(env_010, copy.deepcopy(train_cfg), log_dir=None, device=device)
-    runner_010.load(args.checkpoint)
-    policy_010 = runner_010.get_inference_policy(device=device)
+    # --- Scene 2: 10cm hurdle (E04 narrow, E10 wide, plus E01/E02 when diagnostic_height == 0.10) ---
+    env_010, runner_010, policy_010 = _make_env_and_policy(0.10)
+    if abs(diag_height - 0.10) < 1e-6:
+        e01_results, e01_summary, e02_cells, d_alignment = _run_e01_e02(env_010, policy_010)
 
+    print("[diagnose] Running E04 (10cm narrow jitter 0.15m)...")
     e04_result = _run_parallel_condition(
         env=env_010,
         policy=policy_010,
@@ -341,10 +358,36 @@ def main() -> None:
         seed=4000,
     )
 
+    print("[diagnose] Running E10 (10cm wide jitter 0.30m)...")
+    e10_result = _run_parallel_condition(
+        env=env_010,
+        policy=policy_010,
+        max_steps=args.max_steps,
+        nominal_x=5.0,
+        jitter_m=0.30,
+        nominal_prob=0.20,
+        presented_x=None,
+        seed=10000,
+    )
+    del runner_010, env_010
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+    # --- Optional Scene 3 if diagnostic_height is neither 0.08 nor 0.10 ---
+    if abs(diag_height - 0.08) >= 1e-6 and abs(diag_height - 0.10) >= 1e-6:
+        env_custom, runner_custom, policy_custom = _make_env_and_policy(diag_height)
+        e01_results, e01_summary, e02_cells, d_alignment = _run_e01_e02(env_custom, policy_custom)
+        del runner_custom, env_custom
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
     report = {
         "checkpoint": os.path.basename(args.checkpoint),
         "checkpoint_path": args.checkpoint,
         "config": args.config,
+        "diagnostic_height_m": diag_height,
         "num_trials_per_condition": args.num_envs,
         "E01_position_sweep": e01_results,
         "E01_summary": e01_summary,
@@ -354,6 +397,7 @@ def main() -> None:
         },
         "E04_10cm_zeroshot": e04_result,
         "E07_8cm_jitter_030": e07_result,
+        "E10_10cm_jitter_030": e10_result,
     }
 
     os.makedirs(os.path.dirname(args.output_json), exist_ok=True)
