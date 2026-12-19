@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import gc
 import json
 import math
@@ -137,7 +138,7 @@ def _record_single_episode_video(
         auto_reset=False,
         randomize_reset=randomize_reset,
     )
-    vid_runner = OnPolicyRunner(vid_env, train_cfg, log_dir=None, device=device)
+    vid_runner = OnPolicyRunner(vid_env, copy.deepcopy(train_cfg), log_dir=None, device=device)
     vid_runner.load(ckpt_path)
     policy = vid_runner.get_inference_policy(device=device)
 
@@ -219,7 +220,7 @@ def main() -> None:
     )
 
     train_cfg = build_rsl_rl_cfg(cfg, run_id=args.run_id)
-    runner = OnPolicyRunner(eval_env, train_cfg, log_dir=None, device=device)
+    runner = OnPolicyRunner(eval_env, copy.deepcopy(train_cfg), log_dir=None, device=device)
     runner.load(ckpt_path)
     final_action_noise_std = get_action_noise_std(runner)
     policy = runner.get_inference_policy(device=device)
