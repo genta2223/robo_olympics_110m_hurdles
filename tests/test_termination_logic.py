@@ -118,6 +118,9 @@ def _build_stub_env(num_envs: int = 8, auto_reset: bool = True) -> HurdleEnv:
     env.base_init_quat = torch.tensor([1.0, 0.0, 0.0, 0.0], dtype=torch.float32)
     env.global_gravity = torch.tensor([0.0, 0.0, -1.0], dtype=torch.float32).repeat(num_envs, 1)
     env.hurdle_x_tensor = torch.empty(0, dtype=torch.float32)
+    env.hurdle_initial_x = torch.empty((num_envs, 0), dtype=torch.float32)
+    env.hurdle_x_jitter_m = 0.0
+    env.nominal_position_probability = 0.20
     env.reward_weights = {
         "tracking_lin_vel_x": 6.0,
         "forward_progress": 2.0,
@@ -182,6 +185,7 @@ def _build_stub_env(num_envs: int = 8, auto_reset: bool = True) -> HurdleEnv:
     env.cur_episode_reward = torch.zeros(num_envs, dtype=torch.float32)
     env.completed_ep_rewards = deque(maxlen=64)
     env.completed_ep_lengths = deque(maxlen=64)
+    env.completed_ep_clean_clears = deque(maxlen=64)
     env.extras = {"observations": {}}
     return env
 

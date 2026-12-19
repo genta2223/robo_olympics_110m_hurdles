@@ -17,12 +17,20 @@ if "genesis" not in sys.modules:
     stub_gs = types.ModuleType("genesis")
     stub_gs.Scene = object
     sys.modules["genesis"] = stub_gs
+if "rsl_rl" not in sys.modules:
+    stub_rsl = types.ModuleType("rsl_rl")
+    stub_runners = types.ModuleType("rsl_rl.runners")
+    stub_runners.OnPolicyRunner = object
+    sys.modules["rsl_rl"] = stub_rsl
+    sys.modules["rsl_rl.runners"] = stub_runners
 
 import torch  # noqa: E402
+import torch.nn as nn  # noqa: E402
 
 from envs.hurdle_env import HurdleEnv  # noqa: E402
 from envs.reward_functions import PHASE_RELAXED_REWARDS, compute_rewards  # noqa: E402
 from envs.track_builder import TrackArtifacts  # noqa: E402
+from scripts.train import expand_state_dict_obs_dim  # noqa: E402
 
 
 class _MockScene:
@@ -116,6 +124,7 @@ def _build_hurdle_test_env(
     hurdle_positions: list[float] | None = None,
     hurdle_height_m: float = 0.05,
     hurdle_width_m: float = 1.4,
+    num_obs: int = 53,
 ) -> HurdleEnv:
     if hurdle_positions is None:
         hurdle_positions = [5.0]
@@ -125,7 +134,7 @@ def _build_hurdle_test_env(
     env.device = torch.device("cpu")
     env.num_envs = num_envs
     env.num_actions = 12
-    env.num_obs = 53
+    env.num_obs = num_obs
     env.dt = 0.02
     env.max_episode_length = 750
     env.auto_reset = False
@@ -163,6 +172,15 @@ def _build_hurdle_test_env(
     env.landing_min_height_m = 0.20
     env.landing_min_vx_mps = 0.50
     env.max_phase_relax_steps = 47
+    env.hurdle_x_jitter_m = 0.0
+    env.nominal_position_probability = 0.20
+    env.foot_approach_window_m = 0.40
+    env.foot_approach_peak_m = 0.12
+    env.foot_approach_sigma_m = 0.18
+    env.foot_approach_cap = 2.0
+    env.max_takeoff_to_flight_steps = 10
+    env.min_flight_steps = 3
+    env.max_flight_steps = 22
     env.stall_window_steps = 50
     env.stall_grace_steps = 50
     env.stall_min_progress_m = 0.15
@@ -182,6 +200,11 @@ def _build_hurdle_test_env(
     env.finish_line_x = 12.0
     env.hurdle_x_tensor = (
         torch.tensor(hurdle_positions, dtype=torch.float32) if num_hurdles > 0 else torch.empty(0, dtype=torch.float32)
+    )
+    env.hurdle_initial_x = (
+        env.hurdle_x_tensor.unsqueeze(0).repeat(num_envs, 1)
+        if num_hurdles > 0
+        else torch.empty((num_envs, 0), dtype=torch.float32)
     )
 
     env.scene = _MockScene()
@@ -215,7 +238,7 @@ def _build_hurdle_test_env(
         "finish_bonus": 15.0,
     }
 
-    env.obs_buf = torch.zeros((num_envs, 53), dtype=torch.float32)
+    env.obs_buf = torch.zeros((num_envs, num_obs), dtype=torch.float32)
     env.rew_buf = torch.zeros(num_envs, dtype=torch.float32)
     env.reset_buf = torch.zeros(num_envs, dtype=torch.bool)
     env.episode_length_buf = torch.zeros(num_envs, dtype=torch.long)
@@ -259,6 +282,9 @@ def _build_hurdle_test_env(
     env.hurdle_jump_landed = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_jump_cleared = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_takeoff_rewarded = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
+    env.hurdle_takeoff_active = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
+    env.hurdle_steps_since_takeoff = torch.zeros((num_envs, num_hurdles), dtype=torch.long)
+    env.hurdle_flight_steps = torch.zeros((num_envs, num_hurdles), dtype=torch.long)
     env.hurdle_flight_rewarded = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_relax_steps = torch.zeros((num_envs, num_hurdles), dtype=torch.long)
     env.hurdle_penalty_accum = torch.zeros((num_envs, num_hurdles), dtype=torch.float32)
@@ -293,6 +319,7 @@ def _build_hurdle_test_env(
     env.cur_episode_reward = torch.zeros(num_envs, dtype=torch.float32)
     env.completed_ep_rewards = deque(maxlen=64)
     env.completed_ep_lengths = deque(maxlen=64)
+    env.completed_ep_clean_clears = deque(maxlen=64)
     env.extras = {"observations": {}}
     return env
 
@@ -546,7 +573,7 @@ class TestHurdleClearance(unittest.TestCase):
             _, terms = compute_rewards(env, env.reward_weights)
             total_approach_rew += terms["foot_approach"].item()
         self.assertGreater(total_approach_rew, 0.5)
-        self.assertLessEqual(total_approach_rew, 1.0 + 1e-4)
+        self.assertLessEqual(total_approach_rew, env.foot_approach_cap + 1e-4)
 
         # Lower feet to z=0.080 just before bar, then cross at z=0.080 (bottom=0.058 -> clearance=0.008 < 0.015)
         _set_feet(env, [(4.95, 0.12, 0.080), (4.95, -0.12, 0.080), (4.95, 0.12, 0.080), (4.95, -0.12, 0.080)])
@@ -595,6 +622,96 @@ class TestHurdleClearance(unittest.TestCase):
         self.assertTrue(bool(dones[0].item()))
         self.assertEqual(extras["time_outs"][0].item(), 0.0)
         self.assertLess(rew[0].item(), -2.5)
+
+    def test_16_per_env_hurdle_jitter_zero_false_contact(self) -> None:
+        """Per-env hurdle X randomization causes zero false contact/knockdown right after reset."""
+        torch.manual_seed(0)
+        env = _build_hurdle_test_env(num_envs=32, hurdle_positions=[5.0])
+        env.set_hurdle_x_jitter(0.50)
+        env.reset()
+
+        # Hurdle X positions should vary across envs while some remain at nominal 5.0m
+        hx = env.hurdle_initial_x[:, 0]
+        self.assertGreater(float((hx.max() - hx.min()).item()), 0.20)
+        self.assertTrue(bool((hx == 5.0).any().item()))
+
+        # Step once at initial pose -> zero contact/knockdown despite non-nominal hurdle positions
+        env.step(torch.zeros((32, 12)))
+        self.assertEqual(int(env.hurdle_contacted.sum().item()), 0)
+        self.assertEqual(int(env.hurdle_knocked.sum().item()), 0)
+
+    def test_17_contact_step_preserves_partial_clearance_reward_without_success(self) -> None:
+        """When contact and another foot crossing happen on the same step, foot_clearance reward is kept while success stays False."""
+        env = _build_hurdle_test_env(hurdle_height_m=0.05)
+        # Position feet right before hurdle at x=4.95
+        env.robot.pos[0] = torch.tensor([4.95, 0.0, 0.35])
+        _set_feet(env, [(4.95, 0.12, 0.12), (4.95, -0.12, 0.12), (4.95, 0.12, 0.02), (4.95, -0.12, 0.02)])
+        env.step(torch.zeros((1, 12)))
+
+        # Same step: front feet cross cleanly at z=0.12 while hurdle is contacted (disp=0.06m)
+        env.robot.pos[0] = torch.tensor([5.05, 0.0, 0.35])
+        _set_feet(env, [(5.08, 0.12, 0.12), (5.08, -0.12, 0.12), (4.98, 0.12, 0.02), (4.98, -0.12, 0.02)])
+        env.track.hurdle_entities[0].pos[0, 0] = 5.06
+        env.step(torch.zeros((1, 12)))
+        _, terms = compute_rewards(env, env.reward_weights)
+
+        self.assertTrue(bool(env.hurdle_contacted[0, 0].item()))
+        self.assertTrue(bool(env.hurdle_failed[0, 0].item()))
+        self.assertFalse(bool(env.hurdle_cleared[0, 0].item()))
+        self.assertGreater(terms["foot_clearance"].item(), 0.0)
+
+    def test_18_obs_53_to_68_checkpoint_transfer_equivalence(self) -> None:
+        """Zero-padded 53->68 Actor transfer produces identical output (<1e-5 diff) and 68-dim env obs works."""
+        torch.manual_seed(7)
+        actor_53 = nn.Sequential(nn.Linear(53, 64), nn.ELU(), nn.Linear(64, 12))
+        actor_68 = nn.Sequential(nn.Linear(68, 64), nn.ELU(), nn.Linear(64, 12))
+
+        adapted_sd, expanded_keys = expand_state_dict_obs_dim(actor_53.state_dict(), actor_68.state_dict())
+        actor_68.load_state_dict(adapted_sd, strict=True)
+        self.assertEqual(len(expanded_keys), 1)
+
+        obs_53 = torch.randn(16, 53)
+        extra_15 = torch.randn(16, 15) * 5.0
+        obs_68 = torch.cat([obs_53, extra_15], dim=-1)
+
+        with torch.no_grad():
+            diff = torch.max(torch.abs(actor_68(obs_68) - actor_53(obs_53))).item()
+        self.assertLess(diff, 1e-5)
+
+        # Verify 68-dim env outputs 68 dims and zeroes hurdle-dependent dims when no active hurdle
+        env68 = _build_hurdle_test_env(num_envs=2, hurdle_positions=[], num_obs=68)
+        obs, _ = env68.reset()
+        self.assertEqual(obs.shape, (2, 68))
+        # Indices: 53 (near_dx), 56..59 (foot_rel_dx), 60..63 (foot_clear_margin) must be 0.0
+        self.assertEqual(float(obs[:, 53].abs().max().item()), 0.0)
+        self.assertEqual(float(obs[:, 56:64].abs().max().item()), 0.0)
+
+    def test_19_separate_gait_cycle_takeoff_and_flight_not_coupled(self) -> None:
+        """Takeoff followed by touchdown / >0.20s delay expires cycle so a later flight is NOT coupled."""
+        env = _build_hurdle_test_env()
+        # Step 1: valid takeoff at x=4.30 (0.70m before hurdle)
+        env.robot.pos[0] = torch.tensor([4.30, 0.0, 0.38])
+        env.robot.vel[0] = torch.tensor([1.4, 0.0, 0.50])
+        _set_feet(env, [(4.45, 0.12, 0.02), (4.45, -0.12, 0.02), (4.15, 0.12, 0.08), (4.15, -0.12, 0.08)])
+        env.step(torch.zeros((1, 12)))
+        self.assertTrue(bool(env.hurdle_takeoff_active[0, 0].item()))
+
+        # Step 2: feet touch down before achieving full-airborne flight -> cycle expires
+        env.robot.pos[0] = torch.tensor([4.45, 0.0, 0.35])
+        env.robot.vel[0] = torch.tensor([1.4, 0.0, 0.0])
+        _set_feet(env, [(4.60, 0.12, 0.02), (4.60, -0.12, 0.02), (4.30, 0.12, 0.02), (4.30, -0.12, 0.02)])
+        env.step(torch.zeros((1, 12)))
+        self.assertFalse(bool(env.hurdle_takeoff_active[0, 0].item()))
+
+        # Later unrelated airborne steps near hurdle (without a fresh takeoff) must NOT count as jump flight
+        for x in (4.70, 4.80, 4.90, 5.00):
+            env.robot.pos[0] = torch.tensor([x, 0.0, 0.42])
+            env.robot.vel[0] = torch.tensor([1.4, 0.0, 0.0])
+            _set_feet(env, [(x + 0.05, 0.12, 0.12), (x + 0.05, -0.12, 0.12), (x - 0.05, 0.12, 0.12), (x - 0.05, -0.12, 0.12)])
+            env.step(torch.zeros((1, 12)))
+
+        self.assertFalse(bool(env.hurdle_jump_flight_achieved[0, 0].item()))
+        self.assertFalse(bool(env.hurdle_jump_cleared[0, 0].item()))
 
 
 if __name__ == "__main__":

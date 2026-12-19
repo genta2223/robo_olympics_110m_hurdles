@@ -11,7 +11,7 @@ import os
 import re
 import statistics
 import sys
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Tuple
 
 # Ensure repository root is importable when invoked as `python scripts/train.py`
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -103,8 +103,74 @@ def clamp_action_noise_std(runner: OnPolicyRunner, min_std: float = 0.10, max_st
     return 0.0
 
 
+def expand_state_dict_obs_dim(
+    ckpt_state_dict: Dict[str, torch.Tensor],
+    target_state_dict: Dict[str, torch.Tensor],
+) -> Tuple[Dict[str, torch.Tensor], List[str]]:
+    """Zero-pad input columns of first-layer weights when transferring smaller obs dim (e.g. 53 -> 68).
+
+    Preserves exact functional equivalence for all existing observation columns.
+    """
+    adapted: Dict[str, torch.Tensor] = {}
+    expanded_keys: List[str] = []
+
+    for k, target_tensor in target_state_dict.items():
+        if k not in ckpt_state_dict:
+            adapted[k] = target_tensor.clone()
+            continue
+        src_tensor = ckpt_state_dict[k]
+        if src_tensor.shape == target_tensor.shape:
+            adapted[k] = src_tensor.to(device=target_tensor.device, dtype=target_tensor.dtype)
+        elif (
+            src_tensor.ndim == 2
+            and target_tensor.ndim == 2
+            and src_tensor.shape[0] == target_tensor.shape[0]
+            and src_tensor.shape[1] < target_tensor.shape[1]
+        ):
+            new_w = torch.zeros_like(target_tensor)
+            new_w[:, : src_tensor.shape[1]] = src_tensor.to(device=target_tensor.device, dtype=target_tensor.dtype)
+            adapted[k] = new_w
+            expanded_keys.append(f"{k}:{tuple(src_tensor.shape)}->{tuple(target_tensor.shape)}")
+        else:
+            raise ValueError(
+                f"Incompatible tensor shape for '{k}': checkpoint {tuple(src_tensor.shape)} "
+                f"vs target {tuple(target_tensor.shape)}"
+            )
+
+    return adapted, expanded_keys
+
+
+def load_checkpoint_with_obs_expansion(
+    runner: OnPolicyRunner,
+    ckpt_path: str,
+    device: str,
+) -> bool:
+    """Load checkpoint into runner, zero-padding 1st-layer weights if obs dim expanded.
+
+    Returns True if observation expansion was performed (optimizer stays freshly initialized).
+    """
+    policy = _get_policy_module(runner)
+    ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
+    ckpt_model_sd = ckpt.get("model_state_dict", ckpt)
+    target_sd = policy.state_dict()
+
+    needs_expansion = any(
+        k in ckpt_model_sd and ckpt_model_sd[k].shape != target_sd[k].shape for k in target_sd.keys()
+    )
+
+    if not needs_expansion:
+        runner.load(ckpt_path)
+        return False
+
+    adapted_sd, expanded_keys = expand_state_dict_obs_dim(ckpt_model_sd, target_sd)
+    policy.load_state_dict(adapted_sd, strict=True)
+    runner.current_learning_iteration = int(ckpt.get("iter", 0))
+    print(f"[train] Expanded checkpoint obs dimensions (fresh Adam optimizer): {expanded_keys}")
+    return True
+
+
 class HistoryOnPolicyRunner(OnPolicyRunner):
-    """OnPolicyRunner wrapper with noise clamping, best-model saving, and JSON history."""
+    """OnPolicyRunner wrapper with noise clamping, curriculum jitter, best checkpoints, and JSON history."""
 
     def __init__(
         self,
@@ -112,48 +178,105 @@ class HistoryOnPolicyRunner(OnPolicyRunner):
         history_path: str,
         min_noise_std: float = 0.10,
         max_noise_std: float = 0.80,
+        curriculum_cfg: Optional[Dict[str, Any]] = None,
+        best_warmup_iters: int = 25,
         **kwargs: Any,
     ) -> None:
         super().__init__(*args, **kwargs)
         self.history_path = history_path
         self.min_noise_std = float(min_noise_std)
         self.max_noise_std = float(max_noise_std)
+        self.curriculum_cfg = curriculum_cfg or {}
+        self.curriculum_stages: List[Dict[str, Any]] = list(self.curriculum_cfg.get("stages", []))
+        self.curriculum_stage_idx = 0
+        self.best_warmup_iters = int(best_warmup_iters)
+        self.session_iter_count = 0
         self.history: List[Dict[str, Any]] = []
         self.best_mean_reward = float("-inf")
         self.best_iteration = -1
+        self.best_clean_clear_rate = -1.0
+        self.best_clean_iteration = -1
+
+        if self.curriculum_stages and hasattr(self.env, "set_hurdle_x_jitter"):
+            init_jitter = float(self.curriculum_stages[0].get("jitter_m", 0.0))
+            self.env.set_hurdle_x_jitter(init_jitter)
+            print(
+                f"[curriculum] Initialized stage {self.curriculum_stages[0].get('name', '0')} "
+                f"(hurdle_x_jitter_m={init_jitter:.2f}m)"
+            )
+
+    def _maybe_update_curriculum(self, mean_clean_clear: float) -> None:
+        if not self.curriculum_stages or not hasattr(self.env, "set_hurdle_x_jitter"):
+            return
+        if self.curriculum_stage_idx >= len(self.curriculum_stages) - 1:
+            return
+        # Check promotion every 25 session iterations
+        if self.session_iter_count % 25 != 0:
+            return
+
+        next_stage = self.curriculum_stages[self.curriculum_stage_idx + 1]
+        min_iter = int(next_stage.get("min_session_iter", 999999))
+        promote_rate = next_stage.get("promote_clean_clear_rate", None)
+
+        should_promote = self.session_iter_count >= min_iter
+        if promote_rate is not None and self.session_iter_count >= 50 and mean_clean_clear >= float(promote_rate):
+            should_promote = True
+
+        if should_promote:
+            self.curriculum_stage_idx += 1
+            new_jitter = float(next_stage.get("jitter_m", 0.0))
+            self.env.set_hurdle_x_jitter(new_jitter)
+            print(
+                f"[curriculum] Promoted to {next_stage.get('name', self.curriculum_stage_idx)} "
+                f"at session_iter={self.session_iter_count} (clean_clear={mean_clean_clear:.3f}) "
+                f"-> hurdle_x_jitter_m={new_jitter:.2f}m"
+            )
 
     def log(self, locs: Dict[str, Any], width: int = 80, pad: int = 35) -> None:
         # Clamp policy action noise std after each PPO update to prevent divergence
         clamped_std = clamp_action_noise_std(self, self.min_noise_std, self.max_noise_std)
         super().log(locs, width=width, pad=pad)
 
+        self.session_iter_count += 1
         if hasattr(self.env, "get_episode_stats"):
             stats = self.env.get_episode_stats()
             mean_reward = float(stats["mean_reward"])
             mean_ep_len = float(stats["mean_episode_length"])
+            mean_clean_clear = float(stats.get("mean_clean_clear_rate", 0.0))
         else:
             rewbuffer = locs.get("rewbuffer")
             lenbuffer = locs.get("lenbuffer")
             mean_reward = float(statistics.mean(rewbuffer)) if rewbuffer else 0.0
             mean_ep_len = float(statistics.mean(lenbuffer)) if lenbuffer else 0.0
+            mean_clean_clear = 0.0
+
+        self._maybe_update_curriculum(mean_clean_clear)
 
         it = int(locs.get("it", len(self.history)))
+        cur_jitter = float(getattr(self.env, "hurdle_x_jitter_m", 0.0))
         entry = {
             "iteration": it,
+            "session_iteration": self.session_iter_count,
             "mean_reward": mean_reward,
             "mean_episode_length": mean_ep_len,
+            "mean_clean_clear_rate": mean_clean_clear,
+            "hurdle_x_jitter_m": cur_jitter,
             "action_noise_std": clamped_std,
             "value_loss": float(locs.get("mean_value_loss", 0.0)),
             "surrogate_loss": float(locs.get("mean_surrogate_loss", 0.0)),
         }
         self.history.append(entry)
 
-        # Save best checkpoint whenever mean_reward improves (skip first 5 noisy iters)
-        if self.log_dir and it >= 5 and mean_reward > self.best_mean_reward:
-            self.best_mean_reward = mean_reward
-            self.best_iteration = it
-            best_path = os.path.join(self.log_dir, "model_best.pt")
-            self.save(best_path)
+        # Guard best checkpoint saving with minimum warmup iterations in this session
+        if self.log_dir and self.session_iter_count >= self.best_warmup_iters:
+            if mean_reward > self.best_mean_reward:
+                self.best_mean_reward = mean_reward
+                self.best_iteration = it
+                self.save(os.path.join(self.log_dir, "model_best.pt"))
+            if getattr(self.env, "num_hurdles", 0) > 0 and mean_clean_clear > self.best_clean_clear_rate:
+                self.best_clean_clear_rate = mean_clean_clear
+                self.best_clean_iteration = it
+                self.save(os.path.join(self.log_dir, "model_best_clean.pt"))
 
         if len(self.history) % 10 == 0:
             self.save_history()
@@ -173,8 +296,11 @@ def find_latest_checkpoint(run_dir: str) -> str | None:
         m = re.search(r"model_(\d+)\.pt$", os.path.basename(path))
         return int(m.group(1)) if m else -1
 
-    ckpts.sort(key=_iter_num)
-    return ckpts[-1]
+    numeric_ckpts = [c for c in ckpts if _iter_num(c) >= 0]
+    if not numeric_ckpts:
+        return None
+    numeric_ckpts.sort(key=_iter_num)
+    return numeric_ckpts[-1]
 
 
 def parse_args() -> argparse.Namespace:
@@ -214,7 +340,6 @@ def main() -> None:
     seed = int(cfg.get("seed", 42))
     torch.manual_seed(seed)
 
-    # Save exact config snapshot for reproducibility
     with open(os.path.join(output_dir, "config_used.yaml"), "w", encoding="utf-8") as f:
         yaml.safe_dump(cfg, f, sort_keys=False)
 
@@ -244,13 +369,15 @@ def main() -> None:
         history_path=history_path,
         min_noise_std=float(ppo_cfg.get("min_noise_std", 0.10)),
         max_noise_std=float(ppo_cfg.get("max_noise_std", 0.80)),
+        curriculum_cfg=cfg.get("curriculum", {}),
+        best_warmup_iters=25,
     )
 
     parent_checkpoint = None
     if args.resume:
         parent_checkpoint = args.resume
         print(f"[train] Resuming from checkpoint: {args.resume}")
-        runner.load(args.resume)
+        expanded = load_checkpoint_with_obs_expansion(runner, args.resume, device=device)
 
         # Explicitly override learning_rate from YAML so optimizer doesn't keep stale LR
         target_lr = float(ppo_cfg.get("learning_rate", 3.0e-4))
@@ -263,30 +390,29 @@ def main() -> None:
                 applied_lrs.append(float(pg["lr"]))
         print(
             f"[train] Applied YAML learning_rate after resume: {target_lr} "
-            f"(alg.learning_rate={getattr(runner.alg, 'learning_rate', None)}, "
+            f"(obs_expanded={expanded}, alg.learning_rate={getattr(runner.alg, 'learning_rate', None)}, "
             f"optimizer_lrs={applied_lrs})"
         )
 
-    # Save run metadata (including parent_checkpoint) for audit reporting
     run_meta = {
         "run_id": run_id,
         "stage": stage,
         "parent_checkpoint": parent_checkpoint,
         "config_path": args.config,
         "train_randomize_reset": train_randomize_reset,
+        "num_obs": env.num_obs,
     }
     with open(os.path.join(output_dir, "run_metadata.json"), "w", encoding="utf-8") as f:
         json.dump(run_meta, f, indent=2)
 
     max_iters = int(cfg["ppo"]["max_iterations"])
     print(
-        f"[train] Starting run_id={run_id} | stage={stage} | envs={env.num_envs} | "
+        f"[train] Starting run_id={run_id} | stage={stage} | envs={env.num_envs} | obs={env.num_obs} | "
         f"iters={max_iters} | randomize_reset={train_randomize_reset} | dir={output_dir}"
     )
     runner.learn(num_learning_iterations=max_iters, init_at_random_ep_len=True)
     runner.save_history()
 
-    # Save final checkpoint using cumulative iteration number (important when resuming)
     final_iter = int(getattr(runner, "current_learning_iteration", max_iters))
     final_ckpt = os.path.join(output_dir, f"model_{final_iter}.pt")
     if not os.path.exists(final_ckpt):
@@ -299,8 +425,14 @@ def main() -> None:
     best_ckpt = os.path.join(output_dir, "model_best.pt")
     if os.path.exists(best_ckpt):
         print(
-            f"[train] Best checkpoint: {best_ckpt} "
+            f"[train] Best reward checkpoint: {best_ckpt} "
             f"(iter={runner.best_iteration}, mean_reward={runner.best_mean_reward:.3f})"
+        )
+    best_clean_ckpt = os.path.join(output_dir, "model_best_clean.pt")
+    if os.path.exists(best_clean_ckpt):
+        print(
+            f"[train] Best clean-clear checkpoint: {best_clean_ckpt} "
+            f"(iter={runner.best_clean_iteration}, clean_clear_rate={runner.best_clean_clear_rate:.3f})"
         )
 
     print(f"[train] Finished. Latest checkpoint: {latest}")
