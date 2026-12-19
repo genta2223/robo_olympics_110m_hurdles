@@ -29,7 +29,8 @@ from envs.hurdle_env import HurdleEnv  # noqa: E402
 from scripts.train import build_rsl_rl_cfg  # noqa: E402
 
 
-E01_POSITIONS = [4.70, 4.85, 4.90, 4.95, 5.00, 5.05, 5.10, 5.15, 5.30]
+E01_POSITIONS = [4.70, 4.75, 4.80, 4.85, 4.90, 4.95, 5.00, 5.05, 5.10, 5.15, 5.20, 5.25, 5.30]
+E01_LEGACY_9_POSITIONS = [4.70, 4.85, 4.90, 4.95, 5.00, 5.05, 5.10, 5.15, 5.30]
 E02_PAIRS = [
     ("LL", 4.90, 4.90),
     ("LR", 4.90, 5.10),
@@ -152,7 +153,13 @@ def _print_markdown_summary(report: Dict[str, Any]) -> None:
         )
     s1 = report["E01_summary"]
     print(
-        f"\n**E01_summary**: equal_pos_mean={s1['equal_position_mean']:.4f}, "
+        f"\n**E01_summary (13-pt)**: equal_pos_mean_13={s1['equal_position_mean_13']:.4f}, "
+        f"bottom3_mean_13={s1['bottom3_mean_13']:.4f}, std_13={s1['position_std_13']:.4f}, "
+        f"min_13={s1['min_clean_rate_13']:.4f}, max_13={s1['max_clean_rate_13']:.4f}, "
+        f"gap_13={s1['position_gap_13']:.4f}"
+    )
+    print(
+        f"**E01_summary (legacy 9-pt)**: equal_pos_mean={s1['equal_position_mean']:.4f}, "
         f"bottom3_mean={s1['bottom3_mean']:.4f}, std={s1['position_std']:.4f}, "
         f"min={s1['min_clean_rate']:.4f}, max={s1['max_clean_rate']:.4f}, "
         f"gap={s1['position_gap']:.4f}, weak_two_mean={s1['weak_two_mean']:.4f}, "
@@ -271,19 +278,34 @@ def main() -> None:
                 )
             )
         e01_by_x = {round(r["physical_x_m"], 2): r["clean_clear_rate"] for r in e01_res}
-        e01_rates = [r["clean_clear_rate"] for r in e01_res]
-        e01_sorted = sorted(e01_rates)
-        e01_mean = sum(e01_rates) / len(e01_rates)
-        e01_std = math.sqrt(sum((r - e01_mean) ** 2 for r in e01_rates) / len(e01_rates))
+
+        # 13-point stats
+        rates_13 = [r["clean_clear_rate"] for r in e01_res]
+        sorted_13 = sorted(rates_13)
+        mean_13 = sum(rates_13) / len(rates_13)
+        std_13 = math.sqrt(sum((r - mean_13) ** 2 for r in rates_13) / len(rates_13))
+
+        # Legacy 9-point stats (for direct comparison with earlier audit logs)
+        rates_9 = [e01_by_x[round(x, 2)] for x in E01_LEGACY_9_POSITIONS]
+        sorted_9 = sorted(rates_9)
+        mean_9 = sum(rates_9) / len(rates_9)
+        std_9 = math.sqrt(sum((r - mean_9) ** 2 for r in rates_9) / len(rates_9))
+
         e01_sum = {
             "paired_seed": paired_seed,
             "diagnostic_height_m": diag_height,
-            "equal_position_mean": round(e01_mean, 4),
-            "bottom3_mean": round(sum(e01_sorted[:3]) / 3.0, 4),
-            "position_std": round(e01_std, 4),
-            "min_clean_rate": round(e01_sorted[0], 4),
-            "max_clean_rate": round(e01_sorted[-1], 4),
-            "position_gap": round(e01_sorted[-1] - e01_sorted[0], 4),
+            "equal_position_mean_13": round(mean_13, 4),
+            "bottom3_mean_13": round(sum(sorted_13[:3]) / 3.0, 4),
+            "position_std_13": round(std_13, 4),
+            "min_clean_rate_13": round(sorted_13[0], 4),
+            "max_clean_rate_13": round(sorted_13[-1], 4),
+            "position_gap_13": round(sorted_13[-1] - sorted_13[0], 4),
+            "equal_position_mean": round(mean_9, 4),
+            "bottom3_mean": round(sum(sorted_9[:3]) / 3.0, 4),
+            "position_std": round(std_9, 4),
+            "min_clean_rate": round(sorted_9[0], 4),
+            "max_clean_rate": round(sorted_9[-1], 4),
+            "position_gap": round(sorted_9[-1] - sorted_9[0], 4),
             "weak_two_mean": round((e01_by_x[4.85] + e01_by_x[5.30]) / 2.0, 4),
             "strong_four_mean": round(
                 (e01_by_x[5.00] + e01_by_x[5.05] + e01_by_x[5.10] + e01_by_x[5.15]) / 4.0, 4
