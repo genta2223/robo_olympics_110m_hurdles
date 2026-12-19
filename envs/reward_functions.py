@@ -23,14 +23,16 @@ EVENT_REWARD_NAMES = frozenset(
 
 
 def _moving_gate(env: HurdleEnv) -> torch.Tensor:
-    """Forward-speed gate in [0, 1] to prevent standing-still reward hacking."""
-    return torch.clamp(env.world_lin_vel[:, 0] / 0.75, 0.0, 1.0)
+    """Forward-speed gate in [0, 1] scaled by target_vx to prevent standing-still reward hacking."""
+    target = max(float(env.target_vx), 0.1)
+    return torch.clamp(env.world_lin_vel[:, 0] / target, 0.0, 1.0)
 
 
 def reward_tracking_lin_vel_x(env: HurdleEnv) -> torch.Tensor:
-    """Gaussian tracking of target forward course velocity (sigma = 0.5 m/s)."""
+    """Gaussian tracking of target forward course velocity with configurable width."""
     err = env.world_lin_vel[:, 0] - env.commands[:, 0]
-    return torch.exp(-((err / 0.5) ** 2))
+    width = max(float(getattr(env, "tracking_velocity_width", 0.5)), 0.05)
+    return torch.exp(-((err / width) ** 2))
 
 
 def reward_forward_progress(env: HurdleEnv) -> torch.Tensor:

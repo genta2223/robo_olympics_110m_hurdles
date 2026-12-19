@@ -236,17 +236,45 @@ def main() -> None:
         max_noise_std=float(ppo_cfg.get("max_noise_std", 0.80)),
     )
 
+    parent_checkpoint = None
     if args.resume:
+        parent_checkpoint = args.resume
         print(f"[train] Resuming from checkpoint: {args.resume}")
         runner.load(args.resume)
+
+        # Explicitly override learning_rate from YAML so optimizer doesn't keep stale LR
+        target_lr = float(ppo_cfg.get("learning_rate", 3.0e-4))
+        if hasattr(runner.alg, "learning_rate"):
+            runner.alg.learning_rate = target_lr
+        applied_lrs: List[float] = []
+        if hasattr(runner.alg, "optimizer") and runner.alg.optimizer is not None:
+            for pg in runner.alg.optimizer.param_groups:
+                pg["lr"] = target_lr
+                applied_lrs.append(float(pg["lr"]))
+        print(
+            f"[train] Applied YAML learning_rate after resume: {target_lr} "
+            f"(alg.learning_rate={getattr(runner.alg, 'learning_rate', None)}, "
+            f"optimizer_lrs={applied_lrs})"
+        )
+
+    # Save run metadata (including parent_checkpoint) for audit reporting
+    run_meta = {
+        "run_id": run_id,
+        "stage": stage,
+        "parent_checkpoint": parent_checkpoint,
+        "config_path": args.config,
+    }
+    with open(os.path.join(output_dir, "run_metadata.json"), "w", encoding="utf-8") as f:
+        json.dump(run_meta, f, indent=2)
 
     max_iters = int(cfg["ppo"]["max_iterations"])
     print(f"[train] Starting run_id={run_id} | stage={stage} | envs={env.num_envs} | iters={max_iters} | dir={output_dir}")
     runner.learn(num_learning_iterations=max_iters, init_at_random_ep_len=True)
     runner.save_history()
 
-    # Ensure final checkpoint is saved explicitly
-    final_ckpt = os.path.join(output_dir, f"model_{max_iters}.pt")
+    # Save final checkpoint using cumulative iteration number (important when resuming)
+    final_iter = int(getattr(runner, "current_learning_iteration", max_iters))
+    final_ckpt = os.path.join(output_dir, f"model_{final_iter}.pt")
     if not os.path.exists(final_ckpt):
         runner.save(final_ckpt)
 

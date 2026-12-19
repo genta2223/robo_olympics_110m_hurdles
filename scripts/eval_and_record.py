@@ -109,6 +109,8 @@ def parse_args() -> argparse.Namespace:
         help="Optional Drive inbox directory (e.g. /content/drive/MyDrive/PAI2_Hurdles/audit_inbox).",
     )
     parser.add_argument("--use-best", action="store_true", help="Prefer model_best.pt if present in run_dir.")
+    parser.add_argument("--parent-checkpoint", type=str, default=None, help="Optional parent checkpoint path.")
+    parser.add_argument("--no-eval-randomization", action="store_true", help="Disable eval reset perturbation.")
     parser.add_argument("--num-episodes", type=int, default=None, help="Override eval episode count.")
     parser.add_argument("--no-video", action="store_true", help="Disable MP4 video recording.")
     parser.add_argument("--device", type=str, default=None, help="Torch device (default: cuda:0 if available).")
@@ -139,7 +141,14 @@ def main() -> None:
     backend = gs.gpu if device.startswith("cuda") and torch.cuda.is_available() else gs.cpu
     gs.init(backend=backend, logging_level="warning")
 
+    parent_checkpoint = args.parent_checkpoint
+    meta_path = os.path.join(args.run_dir, "run_metadata.json")
+    if parent_checkpoint is None and os.path.exists(meta_path):
+        with open(meta_path, "r", encoding="utf-8") as f:
+            parent_checkpoint = json.load(f).get("parent_checkpoint")
+
     record_video = not args.no_video
+    randomize_reset = (not args.no_eval_randomization) and bool(eval_cfg.get("randomize_reset", True))
     env = HurdleEnv(
         cfg=cfg,
         num_envs=1,
@@ -147,6 +156,7 @@ def main() -> None:
         show_viewer=False,
         add_camera=record_video,
         auto_reset=False,
+        randomize_reset=randomize_reset,
     )
 
     train_cfg = build_rsl_rl_cfg(cfg, run_id=args.run_id)
@@ -164,6 +174,8 @@ def main() -> None:
     abs_lateral_errors: List[float] = []
     abs_heading_errors_deg: List[float] = []
     forward_velocities: List[float] = []
+    steady_state_velocities: List[float] = []
+    steady_start_step = int(round(2.0 / env.dt))
     total_hurdles_faced = 0
     total_hurdles_cleared = 0
     knocked_per_episode: List[int] = []
@@ -178,7 +190,7 @@ def main() -> None:
         recorded_frames: List[np.ndarray] = []
 
         with torch.no_grad():
-            for _step in range(max_steps):
+            for step_idx in range(max_steps):
                 actions = policy(obs)
                 obs, _rew, dones, _extras = env.step(actions)
 
@@ -188,7 +200,10 @@ def main() -> None:
                 torque_norms.append(float(torch.linalg.norm(env.torques[0]).item()))
                 abs_lateral_errors.append(abs(float(env.base_pos[0, 1].item())))
                 abs_heading_errors_deg.append(abs(math.degrees(float(env.base_yaw[0].item()))))
-                forward_velocities.append(float(env.world_lin_vel[0, 0].item()))
+                vx_now = float(env.world_lin_vel[0, 0].item())
+                forward_velocities.append(vx_now)
+                if step_idx >= steady_start_step:
+                    steady_state_velocities.append(vx_now)
 
                 if recording_this_ep:
                     env.update_tracking_camera(env_idx=0)
@@ -261,6 +276,9 @@ def main() -> None:
             round(float(np.mean(abs_heading_errors_deg)), 4) if abs_heading_errors_deg else 0.0
         ),
         "mean_forward_velocity_mps": round(float(np.mean(forward_velocities)), 4) if forward_velocities else 0.0,
+        "steady_state_velocity_mps": (
+            round(float(np.mean(steady_state_velocities)), 4) if steady_state_velocities else None
+        ),
         "max_base_height_m": round(max_base_height, 4),
         "mean_torque_norm": round(float(np.mean(torque_norms)), 4) if torque_norms else 0.0,
         "final_action_noise_std": round(final_action_noise_std, 4),
@@ -270,7 +288,10 @@ def main() -> None:
         "run_id": args.run_id,
         "stage": stage,
         "checkpoint_used": os.path.basename(ckpt_path),
+        "parent_checkpoint": parent_checkpoint,
         "total_iterations": total_iterations,
+        "eval_episodes": num_episodes,
+        "eval_randomized_reset": randomize_reset,
         "reward_weights": cfg.get("reward_weights", {}),
         "metrics": metrics,
     }

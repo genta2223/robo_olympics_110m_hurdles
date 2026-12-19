@@ -77,6 +77,30 @@ def quat_local_up_z(q: torch.Tensor) -> torch.Tensor:
     return 1.0 - 2.0 * (x * x + y * y)
 
 
+def classify_terminations(
+    physical_fall: torch.Tensor,
+    out_of_lane_raw: torch.Tensor,
+    crossed_finish: torch.Tensor,
+    already_finished: torch.Tensor,
+    episode_length: torch.Tensor,
+    max_episode_length: int,
+) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Mutually exclusive termination classification.
+
+    Priority order: physical_fall > out_of_lane > valid_finish > time_out.
+    Returns:
+      (physical_fall, out_of_lane, newly_finished, finished_buf, time_out, reset_buf)
+    """
+    out_of_lane = out_of_lane_raw & (~physical_fall)
+    failed = physical_fall | out_of_lane
+    valid_finish = crossed_finish & (~failed)
+    newly_finished = valid_finish & (~already_finished)
+    finished_buf = already_finished | valid_finish
+    time_out = (episode_length >= max_episode_length) & (~failed) & (~finished_buf)
+    reset_buf = failed | finished_buf | time_out
+    return physical_fall, out_of_lane, newly_finished, finished_buf, time_out, reset_buf
+
+
 class HurdleEnv:
     """RSL-RL compatible vectorized Unitree Go2 Hurdles environment."""
 
@@ -88,9 +112,11 @@ class HurdleEnv:
         show_viewer: bool = False,
         add_camera: bool = False,
         auto_reset: bool = True,
+        randomize_reset: bool = False,
     ) -> None:
         self.cfg = cfg
         self.auto_reset = auto_reset
+        self.randomize_reset = randomize_reset
         env_cfg = cfg["env"]
         track_cfg = cfg["track"]
         eval_cfg = cfg.get("eval", {})
@@ -112,8 +138,13 @@ class HurdleEnv:
         self.kp = float(env_cfg.get("kp", 20.0))
         self.kv = float(env_cfg.get("kv", 0.5))
         self.target_vx = float(env_cfg.get("target_vx", 1.5))
+        self.tracking_velocity_width = float(env_cfg.get("tracking_velocity_width", 0.5))
         self.base_height_target = float(env_cfg.get("base_height_target", 0.32))
         self.start_x = float(env_cfg.get("start_x", -0.45))
+
+        self.eval_init_y_range = float(eval_cfg.get("eval_init_y_range", 0.10))
+        self.eval_init_yaw_rad = math.radians(float(eval_cfg.get("eval_init_yaw_deg", 5.0)))
+        self.eval_init_dof_noise = float(eval_cfg.get("eval_init_dof_noise", 0.02))
 
         self.lane_half_width = float(track_cfg.get("lane_width_m", 1.8)) * 0.5
         self.term_roll_rad = math.radians(float(env_cfg.get("termination_roll_deg", 45.0)))
@@ -356,8 +387,28 @@ class HurdleEnv:
             return
 
         n_reset = len(envs_idx)
-        # Reset robot joints and root pose
-        self.dof_pos[envs_idx] = self.default_dof_pos
+        # Reset robot joints and root pose (with optional small eval perturbation)
+        dof_pos_reset = self.default_dof_pos.unsqueeze(0).repeat(n_reset, 1)
+        reset_pos = self.base_init_pos.unsqueeze(0).repeat(n_reset, 1)
+        reset_quat = self.base_init_quat.unsqueeze(0).repeat(n_reset, 1)
+        init_yaw = torch.zeros(n_reset, device=self.device, dtype=torch.float32)
+
+        if self.randomize_reset:
+            if self.eval_init_y_range > 0.0:
+                dy = (torch.rand(n_reset, device=self.device) * 2.0 - 1.0) * self.eval_init_y_range
+                reset_pos[:, 1] += dy
+            if self.eval_init_yaw_rad > 0.0:
+                init_yaw = (torch.rand(n_reset, device=self.device) * 2.0 - 1.0) * self.eval_init_yaw_rad
+                half_yaw = 0.5 * init_yaw
+                reset_quat[:, 0] = torch.cos(half_yaw)
+                reset_quat[:, 1] = 0.0
+                reset_quat[:, 2] = 0.0
+                reset_quat[:, 3] = torch.sin(half_yaw)
+            if self.eval_init_dof_noise > 0.0:
+                ddof = (torch.rand_like(dof_pos_reset) * 2.0 - 1.0) * self.eval_init_dof_noise
+                dof_pos_reset = dof_pos_reset + ddof
+
+        self.dof_pos[envs_idx] = dof_pos_reset
         self.dof_vel[envs_idx] = 0.0
         self.robot.set_dofs_position(
             position=self.dof_pos[envs_idx],
@@ -366,8 +417,6 @@ class HurdleEnv:
             envs_idx=envs_idx,
         )
 
-        reset_pos = self.base_init_pos.unsqueeze(0).repeat(n_reset, 1)
-        reset_quat = self.base_init_quat.unsqueeze(0).repeat(n_reset, 1)
         self.robot.set_pos(reset_pos, zero_velocity=True, envs_idx=envs_idx)
         self.robot.set_quat(reset_quat, zero_velocity=True, envs_idx=envs_idx)
 
@@ -385,7 +434,7 @@ class HurdleEnv:
         self.base_quat[envs_idx] = reset_quat
         self.base_roll[envs_idx] = 0.0
         self.base_pitch[envs_idx] = 0.0
-        self.base_yaw[envs_idx] = 0.0
+        self.base_yaw[envs_idx] = init_yaw
         self.world_lin_vel[envs_idx] = 0.0
         self.base_lin_vel[envs_idx] = 0.0
         self.base_ang_vel[envs_idx] = 0.0
@@ -447,8 +496,8 @@ class HurdleEnv:
         # Update hurdle knockdown & clearance counters
         self._update_hurdle_metrics()
 
-        # Check finish line crossing and separated termination criteria
-        physical_fall = (
+        # Check finish line crossing and mutually exclusive termination criteria
+        physical_fall_raw = (
             (torch.abs(self.base_roll) > self.term_roll_rad)
             | (torch.abs(self.base_pitch) > self.term_pitch_rad)
             | (self.base_pos[:, 2] < self.term_base_height)
@@ -459,17 +508,32 @@ class HurdleEnv:
             self.out_of_lane_steps + 1,
             torch.zeros_like(self.out_of_lane_steps),
         )
-        out_of_lane = self.out_of_lane_steps >= self.out_of_lane_steps_thresh
-
+        out_of_lane_raw = self.out_of_lane_steps >= self.out_of_lane_steps_thresh
         crossed_finish = self.base_pos[:, 0] >= self.finish_line_x
-        self.newly_finished[:] = crossed_finish & (~self.finished_buf)
-        self.finished_buf |= crossed_finish
-        self.physical_fall_buf[:] = physical_fall
-        self.out_of_lane_buf[:] = out_of_lane & (~physical_fall)
-        self.fell_buf[:] = self.physical_fall_buf | self.out_of_lane_buf
-        self.time_out_buf[:] = self.episode_length_buf >= self.max_episode_length
 
-        self.reset_buf[:] = self.physical_fall_buf | self.out_of_lane_buf | self.time_out_buf | self.finished_buf
+        (
+            physical_fall,
+            out_of_lane,
+            newly_finished,
+            finished_buf,
+            time_out,
+            reset_buf,
+        ) = classify_terminations(
+            physical_fall=physical_fall_raw,
+            out_of_lane_raw=out_of_lane_raw,
+            crossed_finish=crossed_finish,
+            already_finished=self.finished_buf,
+            episode_length=self.episode_length_buf,
+            max_episode_length=self.max_episode_length,
+        )
+
+        self.physical_fall_buf[:] = physical_fall
+        self.out_of_lane_buf[:] = out_of_lane
+        self.newly_finished[:] = newly_finished
+        self.finished_buf[:] = finished_buf
+        self.fell_buf[:] = self.physical_fall_buf | self.out_of_lane_buf
+        self.time_out_buf[:] = time_out
+        self.reset_buf[:] = reset_buf
 
         # Compute modular rewards
         self.rew_buf[:], term_values = compute_rewards(self, self.reward_weights)
@@ -478,11 +542,12 @@ class HurdleEnv:
             if name in self.episode_sums:
                 self.episode_sums[name] += val
 
-        # Populate RSL-RL extras (timeouts flag prevents improper value bootstrapping penalty)
-        self.extras["time_outs"] = self.time_out_buf.to(dtype=torch.float32)
+        # Preserve termination flags BEFORE auto-reset clears self.reset_buf / self.time_out_buf
+        dones = self.reset_buf.clone()
+        self.extras["time_outs"] = self.time_out_buf.to(dtype=torch.float32).clone()
 
         # Record completed episode stats before auto-reset wipes buffers
-        reset_ids = torch.nonzero(self.reset_buf, as_tuple=False).flatten()
+        reset_ids = torch.nonzero(dones, as_tuple=False).flatten()
         if len(reset_ids) > 0:
             done_rews = self.cur_episode_reward[reset_ids].detach().cpu().tolist()
             done_lens = self.episode_length_buf[reset_ids].detach().cpu().tolist()
@@ -494,7 +559,7 @@ class HurdleEnv:
             self.reset_idx(reset_ids)
 
         self._compute_observations()
-        return self.obs_buf, self.rew_buf, self.reset_buf, self.extras
+        return self.obs_buf, self.rew_buf, dones, self.extras
 
     def get_episode_stats(self) -> Dict[str, float]:
         """Return recent completed-episode mean reward and length (with active fallback)."""
