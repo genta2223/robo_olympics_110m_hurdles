@@ -225,8 +225,9 @@ def _build_hurdle_test_env(
         "tracking_lin_vel_x": 6.0,
         "forward_progress": 2.0,
         "foot_approach": 2.0,
-        "jump_takeoff": 0.5,
-        "jump_flight": 0.5,
+        "jump_takeoff": 0.50,
+        "jump_flight": 0.75,
+        "airborne_bar_landing": 0.25,
         "foot_clearance": 4.0,
         "foot_worst_margin": 3.0,
         "landing_stability": 3.0,
@@ -288,6 +289,9 @@ def _build_hurdle_test_env(
     env.hurdle_cleared = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_jump_flight_achieved = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_jump_landed = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
+    env.hurdle_cycle_airborne_crossed = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
+    env.hurdle_strict_jump_landed = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
+    env.hurdle_airborne_bar_landing_rewarded = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_jump_cleared = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_takeoff_rewarded = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_takeoff_active = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
@@ -300,6 +304,7 @@ def _build_hurdle_test_env(
 
     env.newly_takeoff = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_flight = torch.zeros(num_envs, dtype=torch.float32)
+    env.newly_airborne_bar_landing = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_foot_clearance_score = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_foot_worst_margin_score = torch.zeros(num_envs, dtype=torch.float32)
     env.step_foot_approach_score = torch.zeros(num_envs, dtype=torch.float32)
@@ -907,6 +912,103 @@ class TestHurdleClearance(unittest.TestCase):
         with torch.no_grad():
             max_diff = torch.max(torch.abs(actor_78(x78) - actor_68(x68))).item()
         self.assertLess(max_diff, 1e-5)
+
+    def test_25_premature_jump_before_bar_no_abl_and_allows_retakeoff(self) -> None:
+        """Flying and landing BEFORE the bar yields no airborne_bar_landing and resets cycle for re-takeoff (no double takeoff reward)."""
+        env = _build_hurdle_test_env(hurdle_positions=[5.0], hurdle_height_m=0.10)
+        # Step 1: takeoff at x=4.40 (0.60m before bar)
+        env.robot.pos[0] = torch.tensor([4.40, 0.0, 0.38])
+        env.robot.vel[0] = torch.tensor([1.4, 0.0, 0.50])
+        _set_feet(env, [(4.55, 0.12, 0.08), (4.55, -0.12, 0.08), (4.25, 0.12, 0.08), (4.25, -0.12, 0.08)])
+        env.step(torch.zeros((1, 12)))
+        self.assertEqual(env.newly_takeoff[0].item(), 1.0)
+
+        # Steps 2..3: airborne for 3 steps STILL BEFORE bar (x=4.55, 4.65)
+        for x in (4.55, 4.65):
+            env.robot.pos[0] = torch.tensor([x, 0.0, 0.42])
+            _set_feet(env, [(x + 0.05, 0.12, 0.14), (x + 0.05, -0.12, 0.14), (x - 0.05, 0.12, 0.14), (x - 0.05, -0.12, 0.14)])
+            env.step(torch.zeros((1, 12)))
+        self.assertTrue(bool(env.hurdle_jump_flight_achieved[0, 0].item()))
+
+        # Step 4: land BEFORE bar (x=4.75 < 5.0) -> no airborne_bar_landing, cycle resets
+        env.robot.pos[0] = torch.tensor([4.75, 0.0, 0.35])
+        env.robot.vel[0] = torch.tensor([1.4, 0.0, 0.0])
+        _set_feet(env, [(4.85, 0.12, 0.02), (4.85, -0.12, 0.02), (4.65, 0.12, 0.02), (4.65, -0.12, 0.02)])
+        env.step(torch.zeros((1, 12)))
+        self.assertEqual(env.newly_airborne_bar_landing[0].item(), 0.0)
+        self.assertFalse(bool(env.hurdle_strict_jump_landed[0, 0].item()))
+        self.assertFalse(bool(env.hurdle_takeoff_active[0, 0].item()))
+        self.assertFalse(bool(env.hurdle_jump_flight_achieved[0, 0].item()))
+
+        # Step 5: fresh re-takeoff at x=4.82 (0.18m before bar) IS allowed, but jump_takeoff reward is NOT paid twice
+        env.robot.pos[0] = torch.tensor([4.82, 0.0, 0.38])
+        env.robot.vel[0] = torch.tensor([1.4, 0.0, 0.50])
+        _set_feet(env, [(4.92, 0.12, 0.08), (4.92, -0.12, 0.08), (4.72, 0.12, 0.08), (4.72, -0.12, 0.08)])
+        env.step(torch.zeros((1, 12)))
+        self.assertTrue(bool(env.hurdle_takeoff_active[0, 0].item()))
+        self.assertEqual(env.newly_takeoff[0].item(), 0.0)
+
+    def test_26_airborne_bar_crossing_and_clean_landing_fires_unscaled_event_reward(self) -> None:
+        """Crossing bar plane while fully airborne and landing cleanly fires airborne_bar_landing once with full weight 0.25."""
+        env = _build_hurdle_test_env(hurdle_positions=[5.0], hurdle_height_m=0.10)
+        # Step 1: takeoff at x=4.65
+        env.robot.pos[0] = torch.tensor([4.65, 0.0, 0.38])
+        env.robot.vel[0] = torch.tensor([1.4, 0.0, 0.50])
+        _set_feet(env, [(4.75, 0.12, 0.14), (4.75, -0.12, 0.14), (4.55, 0.12, 0.14), (4.55, -0.12, 0.14)])
+        env.step(torch.zeros((1, 12)))
+
+        # Step 2: airborne approaching bar (x=4.85)
+        env.robot.pos[0] = torch.tensor([4.85, 0.0, 0.44])
+        _set_feet(env, [(4.95, 0.12, 0.16), (4.95, -0.12, 0.16), (4.75, 0.12, 0.16), (4.75, -0.12, 0.16)])
+        env.step(torch.zeros((1, 12)))
+
+        # Step 3: cross bar plane (4.85 -> 5.05) while ALL 4 feet airborne on prev & curr step (3rd airborne step)
+        env.robot.pos[0] = torch.tensor([5.05, 0.0, 0.44])
+        _set_feet(env, [(5.15, 0.12, 0.16), (5.15, -0.12, 0.16), (4.95, 0.12, 0.16), (4.95, -0.12, 0.16)])
+        env.step(torch.zeros((1, 12)))
+        self.assertTrue(bool(env.hurdle_cycle_airborne_crossed[0, 0].item()))
+        self.assertTrue(bool(env.hurdle_jump_flight_achieved[0, 0].item()))
+        self.assertEqual(env.newly_airborne_bar_landing[0].item(), 0.0)  # not landed yet
+
+        # Step 4: clean touchdown after bar -> fires airborne_bar_landing == 1.0 with full weight 0.25 (not * dt)
+        env.robot.pos[0] = torch.tensor([5.25, 0.0, 0.35])
+        env.robot.vel[0] = torch.tensor([1.4, 0.0, 0.0])
+        _set_feet(env, [(5.35, 0.12, 0.02), (5.35, -0.12, 0.02), (5.15, 0.12, 0.02), (5.15, -0.12, 0.02)])
+        env.step(torch.zeros((1, 12)))
+        _, terms = compute_rewards(env, env.reward_weights)
+        self.assertTrue(bool(env.hurdle_strict_jump_landed[0, 0].item()))
+        self.assertEqual(env.newly_airborne_bar_landing[0].item(), 1.0)
+        self.assertAlmostEqual(terms["airborne_bar_landing"].item(), 0.25, places=6)
+
+        # Step 5: must NOT fire a second time
+        env.robot.pos[0] = torch.tensor([5.40, 0.0, 0.35])
+        env.step(torch.zeros((1, 12)))
+        _, terms_next = compute_rewards(env, env.reward_weights)
+        self.assertEqual(terms_next["airborne_bar_landing"].item(), 0.0)
+
+    def test_27_grounded_bar_crossing_does_not_fire_airborne_bar_landing(self) -> None:
+        """Crossing the bar plane while a foot is on the ground must NOT fire airborne_bar_landing."""
+        env = _build_hurdle_test_env(hurdle_positions=[5.0], hurdle_height_m=0.10)
+        # Step 1: takeoff at x=4.65
+        env.robot.pos[0] = torch.tensor([4.65, 0.0, 0.38])
+        env.robot.vel[0] = torch.tensor([1.4, 0.0, 0.50])
+        _set_feet(env, [(4.75, 0.12, 0.14), (4.75, -0.12, 0.14), (4.55, 0.12, 0.14), (4.55, -0.12, 0.14)])
+        env.step(torch.zeros((1, 12)))
+
+        # Step 2..3: airborne for 3 steps before bar (x=4.80, 4.92)
+        for x in (4.80, 4.92):
+            env.robot.pos[0] = torch.tensor([x, 0.0, 0.42])
+            _set_feet(env, [(x + 0.05, 0.12, 0.16), (x + 0.05, -0.12, 0.16), (x - 0.05, 0.12, 0.16), (x - 0.05, -0.12, 0.16)])
+            env.step(torch.zeros((1, 12)))
+
+        # Step 4: touch ground ON the bar-crossing step (4.92 -> 5.05) -> grounded crossing, must NOT fire
+        env.robot.pos[0] = torch.tensor([5.05, 0.0, 0.35])
+        env.robot.vel[0] = torch.tensor([1.4, 0.0, 0.0])
+        _set_feet(env, [(5.15, 0.12, 0.02), (5.15, -0.12, 0.02), (4.95, 0.12, 0.16), (4.95, -0.12, 0.16)])
+        env.step(torch.zeros((1, 12)))
+        self.assertFalse(bool(env.hurdle_cycle_airborne_crossed[0, 0].item()))
+        self.assertFalse(bool(env.hurdle_strict_jump_landed[0, 0].item()))
+        self.assertEqual(env.newly_airborne_bar_landing[0].item(), 0.0)
 
 
 if __name__ == "__main__":
