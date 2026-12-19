@@ -22,6 +22,9 @@ EVENT_REWARD_NAMES = frozenset(
         "hurdle_contact",
         "hurdle_knockdown",
         "hurdle_bypass",
+        "missed_crossing",
+        "invalid_finish",
+        "stall_penalty",
         "finish_bonus",
         "fall_penalty",
         "out_of_lane_penalty",
@@ -29,9 +32,9 @@ EVENT_REWARD_NAMES = frozenset(
 )
 
 # Continuous terms temporarily relaxed during hurdle takeoff / flight / landing phases.
+# Note: tracking_lin_vel_x weight is NOT relaxed (only its Gaussian width widens during jumps).
 PHASE_RELAXED_REWARDS = frozenset(
     {
-        "tracking_lin_vel_x",
         "orientation_flat",
         "ang_vel_xy",
         "action_rate",
@@ -47,9 +50,19 @@ def _moving_gate(env: HurdleEnv) -> torch.Tensor:
 
 
 def reward_tracking_lin_vel_x(env: HurdleEnv) -> torch.Tensor:
-    """Gaussian tracking of target forward course velocity with configurable width."""
+    """Gaussian tracking of target forward velocity; widens width during jump phase without dropping weight."""
     err = env.world_lin_vel[:, 0] - env.commands[:, 0]
-    width = max(float(getattr(env, "tracking_velocity_width", 0.5)), 0.05)
+    base_width = max(float(getattr(env, "tracking_velocity_width", 0.5)), 0.05)
+    jump_width = max(float(getattr(env, "jump_tracking_velocity_width", base_width)), base_width)
+    in_jump = getattr(env, "in_jump_phase", None)
+    if in_jump is not None:
+        width = torch.where(
+            in_jump,
+            torch.full_like(err, jump_width),
+            torch.full_like(err, base_width),
+        )
+    else:
+        width = base_width
     return torch.exp(-((err / width) ** 2))
 
 
@@ -128,11 +141,16 @@ def reward_lane_center(env: HurdleEnv) -> torch.Tensor:
     return env.base_pos[:, 1] ** 2
 
 
-# --- Stage 2 Hurdle Jumping & Clearance Pulse Rewards ---
+# --- Stage 2 Hurdle Jumping & Clearance Rewards ---
+
+
+def reward_foot_approach(env: HurdleEnv) -> torch.Tensor:
+    """Continuous approach foot-lift shaping reward (scaled by dt, capped at +1.0 per hurdle)."""
+    return env.step_foot_approach_score
 
 
 def reward_jump_takeoff(env: HurdleEnv) -> torch.Tensor:
-    """One-shot pulse per hurdle for explosive takeoff in the approach window."""
+    """One-shot pulse per hurdle for true hind-foot liftoff in the approach window."""
     return env.newly_takeoff
 
 
@@ -142,7 +160,7 @@ def reward_jump_flight(env: HurdleEnv) -> torch.Tensor:
 
 
 def reward_foot_clearance(env: HurdleEnv) -> torch.Tensor:
-    """First-time valid foot crossing clearance score (4 feet sum up to 1.0 * weight)."""
+    """First-time bar crossing sigmoid quality score per foot (front=1.0, hind=1.5)."""
     return env.newly_foot_clearance_score
 
 
@@ -157,23 +175,38 @@ def reward_hurdle_clearance(env: HurdleEnv) -> torch.Tensor:
 
 
 def reward_jump_clearance_bonus(env: HurdleEnv) -> torch.Tensor:
-    """Extra one-shot bonus when strict clearance included full-airborne jump flight."""
+    """Extra one-shot bonus when strict clearance included takeoff, airborne flight, and landing."""
     return env.newly_jump_cleared_count.to(dtype=torch.float32)
 
 
 def reward_hurdle_contact(env: HurdleEnv) -> torch.Tensor:
-    """One-shot penalty on first hurdle contact/disturbance."""
-    return env.newly_contacted_count.to(dtype=torch.float32)
+    """Capped one-shot penalty on hurdle contact/disturbance."""
+    return env.newly_contacted_weight
 
 
 def reward_hurdle_knockdown(env: HurdleEnv) -> torch.Tensor:
-    """One-shot penalty on hurdle knockdown."""
-    return env.newly_knocked_count.to(dtype=torch.float32)
+    """Capped one-shot penalty on hurdle knockdown."""
+    return env.newly_knocked_weight
 
 
 def reward_hurdle_bypass(env: HurdleEnv) -> torch.Tensor:
     """One-shot penalty on lateral hurdle bypass."""
     return env.newly_bypassed_count.to(dtype=torch.float32)
+
+
+def reward_missed_crossing(env: HurdleEnv) -> torch.Tensor:
+    """One-shot penalty when passing >0.80m beyond hurdle without valid crossing."""
+    return env.newly_missed_crossing.to(dtype=torch.float32)
+
+
+def reward_invalid_finish(env: HurdleEnv) -> torch.Tensor:
+    """One-shot penalty when reaching finish line with uncleared hurdles remaining."""
+    return env.invalid_finish_buf.to(dtype=torch.float32)
+
+
+def reward_stall_penalty(env: HurdleEnv) -> torch.Tensor:
+    """One-shot penalty on standstill stall termination."""
+    return env.stalled_buf.to(dtype=torch.float32)
 
 
 def reward_finish_bonus(env: HurdleEnv) -> torch.Tensor:
@@ -212,6 +245,7 @@ REWARD_REGISTRY: Dict[str, Callable[["HurdleEnv"], torch.Tensor]] = {
     "dof_vel_l2": reward_dof_vel_l2,
     "similar_to_default": reward_similar_to_default,
     "lane_center": reward_lane_center,
+    "foot_approach": reward_foot_approach,
     "jump_takeoff": reward_jump_takeoff,
     "jump_flight": reward_jump_flight,
     "foot_clearance": reward_foot_clearance,
@@ -221,6 +255,9 @@ REWARD_REGISTRY: Dict[str, Callable[["HurdleEnv"], torch.Tensor]] = {
     "hurdle_contact": reward_hurdle_contact,
     "hurdle_knockdown": reward_hurdle_knockdown,
     "hurdle_bypass": reward_hurdle_bypass,
+    "missed_crossing": reward_missed_crossing,
+    "invalid_finish": reward_invalid_finish,
+    "stall_penalty": reward_stall_penalty,
     "finish_bonus": reward_finish_bonus,
     "fall_penalty": reward_fall_penalty,
     "out_of_lane_penalty": reward_out_of_lane_penalty,

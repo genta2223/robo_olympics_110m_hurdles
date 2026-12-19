@@ -136,6 +136,7 @@ def _build_hurdle_test_env(
     env.kv = 0.6
     env.target_vx = 1.4
     env.tracking_velocity_width = 0.75
+    env.jump_tracking_velocity_width = 1.10
     env.base_height_target = 0.32
     env.start_x = -0.45
     env.lane_half_width = 0.9
@@ -148,16 +149,23 @@ def _build_hurdle_test_env(
     env.hurdle_contact_disp_m = 0.03
     env.hurdle_knock_cos_thresh = math.cos(math.radians(35.0))
     env.hurdle_knock_disp_m = 0.18
+    env.foot_radius = 0.022
     env.foot_contact_height_thresh = 0.035
     env.min_foot_clearance_m = 0.015
     env.torso_bypass_y_m = 0.35
     env.foot_pass_margin_x_m = 0.05
     env.post_pass_stable_steps_req = 15  # 0.30s at dt=0.02
+    env.post_pass_confirm_timeout_steps = 40
+    env.missed_crossing_margin_x_m = 0.80
+    env.hurdle_penalty_floor = -8.0
     env.landing_roll_rad = math.radians(25.0)
     env.landing_pitch_rad = math.radians(30.0)
     env.landing_min_height_m = 0.20
     env.landing_min_vx_mps = 0.50
     env.max_phase_relax_steps = 47
+    env.stall_window_steps = 50
+    env.stall_grace_steps = 50
+    env.stall_min_progress_m = 0.15
 
     hurdle_entities = [_MockHurdleEntity(num_envs, (hx, 0.0, 0.002)) for hx in hurdle_positions]
     hurdle_init_pos = [(hx, 0.0, 0.002) for hx in hurdle_positions]
@@ -179,6 +187,9 @@ def _build_hurdle_test_env(
     env.scene = _MockScene()
     env.robot = _MockRobot(num_envs)
     env.foot_links = env.robot.foot_links
+    env.foot_uses_offset = [False] * 4
+    env.foot_local_offset_tensor = torch.zeros((4, 3), dtype=torch.float32)
+    env.foot_clearance_weights = torch.tensor([1.0, 1.0, 1.5, 1.5], dtype=torch.float32) / 5.0
     env.motors_dof_idx = list(range(12))
     env.default_dof_pos = torch.zeros(12, dtype=torch.float32)
     env.base_init_pos = torch.tensor([-0.45, 0.0, 0.42], dtype=torch.float32)
@@ -188,16 +199,20 @@ def _build_hurdle_test_env(
     env.reward_weights = {
         "tracking_lin_vel_x": 6.0,
         "forward_progress": 2.0,
+        "foot_approach": 2.0,
         "jump_takeoff": 0.5,
         "jump_flight": 0.5,
-        "foot_clearance": 2.0,
-        "landing_stability": 2.0,
-        "hurdle_clearance": 12.0,
-        "jump_clearance_bonus": 3.0,
-        "hurdle_contact": -2.0,
+        "foot_clearance": 4.0,
+        "landing_stability": 3.0,
+        "hurdle_clearance": 15.0,
+        "jump_clearance_bonus": 2.0,
+        "hurdle_contact": -5.0,
         "hurdle_knockdown": -8.0,
-        "hurdle_bypass": -12.0,
-        "finish_bonus": 25.0,
+        "hurdle_bypass": -8.0,
+        "missed_crossing": -5.0,
+        "invalid_finish": -5.0,
+        "stall_penalty": -3.0,
+        "finish_bonus": 15.0,
     }
 
     env.obs_buf = torch.zeros((num_envs, 53), dtype=torch.float32)
@@ -211,6 +226,7 @@ def _build_hurdle_test_env(
     env.torques = torch.zeros((num_envs, 12), dtype=torch.float32)
     env.base_pos = env.robot.pos.clone()
     env.last_base_pos_x = env.robot.pos[:, 0].clone()
+    env.pos_x_history = env.robot.pos[:, 0:1].repeat(1, env.stall_window_steps)
     env.base_quat = env.robot.quat.clone()
     env.base_roll = torch.zeros(num_envs, dtype=torch.float32)
     env.base_pitch = torch.zeros(num_envs, dtype=torch.float32)
@@ -225,31 +241,41 @@ def _build_hurdle_test_env(
     env.foot_pos = env._read_foot_positions()
     env.prev_foot_pos = env.foot_pos.clone()
     env.foot_in_contact = torch.ones((num_envs, 4), dtype=torch.bool)
+    env.prev_foot_in_contact = torch.ones((num_envs, 4), dtype=torch.bool)
     env.all_feet_airborne_steps = torch.zeros(num_envs, dtype=torch.long)
 
     env.hurdle_foot_passed = torch.zeros((num_envs, num_hurdles, 4), dtype=torch.bool)
+    env.hurdle_foot_clear_rewarded = torch.zeros((num_envs, num_hurdles, 4), dtype=torch.bool)
     env.hurdle_geometric_pass = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_post_pass_stable_steps = torch.zeros((num_envs, num_hurdles), dtype=torch.long)
+    env.hurdle_post_pass_elapsed_steps = torch.zeros((num_envs, num_hurdles), dtype=torch.long)
     env.hurdle_contacted = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_knocked = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_bypassed = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
+    env.hurdle_missed = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_failed = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_cleared = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_jump_flight_achieved = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
+    env.hurdle_jump_landed = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_jump_cleared = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_takeoff_rewarded = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_flight_rewarded = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_relax_steps = torch.zeros((num_envs, num_hurdles), dtype=torch.long)
+    env.hurdle_penalty_accum = torch.zeros((num_envs, num_hurdles), dtype=torch.float32)
+    env.hurdle_approach_accum = torch.zeros((num_envs, num_hurdles), dtype=torch.float32)
 
     env.newly_takeoff = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_flight = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_foot_clearance_score = torch.zeros(num_envs, dtype=torch.float32)
+    env.step_foot_approach_score = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_landing_stability_score = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_cleared_count = torch.zeros(num_envs, dtype=torch.long)
     env.newly_jump_cleared_count = torch.zeros(num_envs, dtype=torch.long)
-    env.newly_contacted_count = torch.zeros(num_envs, dtype=torch.long)
-    env.newly_knocked_count = torch.zeros(num_envs, dtype=torch.long)
+    env.newly_contacted_weight = torch.zeros(num_envs, dtype=torch.float32)
+    env.newly_knocked_weight = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_bypassed_count = torch.zeros(num_envs, dtype=torch.long)
+    env.newly_missed_crossing = torch.zeros(num_envs, dtype=torch.long)
+    env.in_jump_phase = torch.zeros(num_envs, dtype=torch.bool)
     env.phase_scales = {name: torch.ones(num_envs, dtype=torch.float32) for name in PHASE_RELAXED_REWARDS}
 
     env.finished_buf = torch.zeros(num_envs, dtype=torch.bool)
@@ -257,6 +283,9 @@ def _build_hurdle_test_env(
     env.physical_fall_buf = torch.zeros(num_envs, dtype=torch.bool)
     env.out_of_lane_buf = torch.zeros(num_envs, dtype=torch.bool)
     env.out_of_lane_steps = torch.zeros(num_envs, dtype=torch.long)
+    env.hurdle_fail_term_buf = torch.zeros(num_envs, dtype=torch.bool)
+    env.invalid_finish_buf = torch.zeros(num_envs, dtype=torch.bool)
+    env.stalled_buf = torch.zeros(num_envs, dtype=torch.bool)
     env.fell_buf = torch.zeros(num_envs, dtype=torch.bool)
     env.time_out_buf = torch.zeros(num_envs, dtype=torch.bool)
 
@@ -307,7 +336,7 @@ class TestHurdleClearance(unittest.TestCase):
         self.assertTrue(bool(env.hurdle_bypassed[0, 0].item()))
         self.assertTrue(bool(env.hurdle_failed[0, 0].item()))
         self.assertFalse(bool(env.hurdle_cleared[0, 0].item()))
-        self.assertLess(rew[0].item(), -10.0)
+        self.assertLess(rew[0].item(), -7.0)
 
     def test_4_delayed_fall_at_0_20s_after_pass_fails(self) -> None:
         """All 4 feet clear bar, robot stays upright for 10 steps (0.20s), then falls -> NOT cleared."""
@@ -356,11 +385,13 @@ class TestHurdleClearance(unittest.TestCase):
         self.assertGreater(env.newly_foot_clearance_score[0].item(), 0.0)
         self.assertFalse(bool(env.hurdle_cleared[0, 0].item()))
 
-        # Remaining 14 stable steps -> total 15 steps (0.30s)
+        # Remaining 14 stable steps with feet landing on ground -> total 15 steps (0.30s)
+        _set_feet(env, [(5.35, 0.12, 0.02), (5.35, -0.12, 0.02), (5.15, 0.12, 0.02), (5.15, -0.12, 0.02)])
         for _ in range(14):
             env.robot.pos[0, 0] += 0.03
             env.step(torch.zeros((1, 12)))
 
+        self.assertTrue(bool(env.hurdle_jump_landed[0, 0].item()))
         self.assertTrue(bool(env.hurdle_cleared[0, 0].item()))
         self.assertTrue(bool(env.hurdle_jump_cleared[0, 0].item()))
         self.assertGreater(env.newly_landing_stability_score[0].item(), 0.0)
@@ -446,6 +477,7 @@ class TestHurdleClearance(unittest.TestCase):
         """When using *_calf fallback, local [0, 0, -0.213] offset is rotated by calf quaternion."""
         env = _build_hurdle_test_env()
         # Simulate calf link at z=0.233 with identity quat -> foot at z=0.020 (grounded <= 0.035)
+        env.foot_uses_offset = [True] * 4
         env.foot_local_offset_tensor = torch.tensor([[0.0, 0.0, -0.213]] * 4, dtype=torch.float32)
         for i in range(4):
             env.robot.foot_links[i].pos[0] = torch.tensor([4.0, 0.0, 0.233], dtype=torch.float32)
@@ -459,6 +491,110 @@ class TestHurdleClearance(unittest.TestCase):
         feet_pitched = env._read_foot_positions()
         self.assertAlmostEqual(feet_pitched[0, 0, 0].item(), 4.0 - 0.213, places=4)
         self.assertAlmostEqual(feet_pitched[0, 0, 2].item(), 0.233, places=4)
+
+    def test_10_hurdle_knockdown_terminates_immediately(self) -> None:
+        """Knocking down a hurdle terminates the episode immediately with dones=True and time_outs=0."""
+        env = _build_hurdle_test_env()
+        # Tip hurdle forward (displacement > 0.18m)
+        env.track.hurdle_entities[0].pos[0, 0] = 5.30
+        _, _, dones, extras = env.step(torch.zeros((1, 12)))
+        self.assertTrue(bool(env.hurdle_knocked[0, 0].item()))
+        self.assertTrue(bool(env.hurdle_failed[0, 0].item()))
+        self.assertTrue(bool(env.hurdle_fail_term_buf[0].item()))
+        self.assertTrue(bool(dones[0].item()))
+        self.assertEqual(extras["time_outs"][0].item(), 0.0)
+
+    def test_11_invalid_finish_terminates_immediately(self) -> None:
+        """Reaching finish line with uncleared hurdle triggers invalid_finish termination and penalty."""
+        env = _build_hurdle_test_env(hurdle_positions=[11.8])
+        # Jump directly past finish line (x=12.1) without clearing hurdle at x=11.8 (within 0.8m so not missed_crossing)
+        env.robot.pos[0] = torch.tensor([12.1, 0.0, 0.35])
+        _set_feet(env, [(11.7, 0.12, 0.02), (11.7, -0.12, 0.02), (11.6, 0.12, 0.02), (11.6, -0.12, 0.02)])
+        _, rew, dones, extras = env.step(torch.zeros((1, 12)))
+        self.assertTrue(bool(env.invalid_finish_buf[0].item()))
+        self.assertFalse(bool(env.finished_buf[0].item()))
+        self.assertTrue(bool(dones[0].item()))
+        self.assertEqual(extras["time_outs"][0].item(), 0.0)
+        self.assertLess(rew[0].item(), -4.0)
+
+    def test_12_foot_radius_clearance_check(self) -> None:
+        """Foot-bottom height (cross_z - foot_radius) governs strict clearance >= 0.015m."""
+        env = _build_hurdle_test_env(hurdle_height_m=0.05)
+        # Position feet right before hurdle at z=0.080 (front) and z=0.095 (hind)
+        env.robot.pos[0] = torch.tensor([4.95, 0.0, 0.35])
+        _set_feet(env, [(4.95, 0.12, 0.080), (4.95, -0.12, 0.080), (4.95, 0.12, 0.095), (4.95, -0.12, 0.095)])
+        env.step(torch.zeros((1, 12)))
+
+        # Cross hurdle horizontally:
+        # Front center z=0.080 -> bottom=0.058 -> clearance=0.008 < 0.015 (NOT passed)
+        # Hind  center z=0.095 -> bottom=0.073 -> clearance=0.023 >= 0.015 (PASSED)
+        env.robot.pos[0] = torch.tensor([5.05, 0.0, 0.35])
+        _set_feet(env, [(5.05, 0.12, 0.080), (5.05, -0.12, 0.080), (5.05, 0.12, 0.095), (5.05, -0.12, 0.095)])
+        env.step(torch.zeros((1, 12)))
+        self.assertEqual(env.hurdle_foot_passed[0, 0].tolist(), [False, False, True, True])
+
+    def test_13_continuous_clearance_and_approach_rewards(self) -> None:
+        """Near-miss crossing earns sigmoid foot_clearance quality, and foot_approach stays capped <= +1.0."""
+        env = _build_hurdle_test_env(hurdle_height_m=0.05)
+        # Approach window: feet at x=4.92 (d=0.08m before x=5.0), lifted to z=0.12
+        env.robot.pos[0] = torch.tensor([4.80, 0.0, 0.35])
+        env.robot.vel[0] = torch.tensor([1.4, 0.0, 0.0])
+        _set_feet(env, [(4.92, 0.12, 0.12), (4.92, -0.12, 0.12), (4.85, 0.12, 0.12), (4.85, -0.12, 0.12)])
+        total_approach_rew = 0.0
+        for _ in range(40):
+            env.step(torch.zeros((1, 12)))
+            _, terms = compute_rewards(env, env.reward_weights)
+            total_approach_rew += terms["foot_approach"].item()
+        self.assertGreater(total_approach_rew, 0.5)
+        self.assertLessEqual(total_approach_rew, 1.0 + 1e-4)
+
+        # Lower feet to z=0.080 just before bar, then cross at z=0.080 (bottom=0.058 -> clearance=0.008 < 0.015)
+        _set_feet(env, [(4.95, 0.12, 0.080), (4.95, -0.12, 0.080), (4.95, 0.12, 0.080), (4.95, -0.12, 0.080)])
+        env.step(torch.zeros((1, 12)))
+        _set_feet(env, [(5.05, 0.12, 0.080), (5.05, -0.12, 0.080), (5.05, 0.12, 0.080), (5.05, -0.12, 0.080)])
+        env.step(torch.zeros((1, 12)))
+        _, terms = compute_rewards(env, env.reward_weights)
+        self.assertGreater(terms["foot_clearance"].item(), 0.0)
+        self.assertFalse(bool(env.hurdle_foot_passed[0, 0].any().item()))
+
+    def test_14_contact_and_knockdown_penalty_floor_cap(self) -> None:
+        """Contact (-5.0) followed by knockdown (-8.0) on same hurdle is capped at -8.0 total."""
+        env = _build_hurdle_test_env()
+        # Step 1: light contact (disp = 0.05m > 0.03m, < 0.18m)
+        env.track.hurdle_entities[0].pos[0, 0] = 5.05
+        env.step(torch.zeros((1, 12)))
+        _, terms1 = compute_rewards(env, env.reward_weights)
+        pen1 = terms1["hurdle_contact"].item() + terms1["hurdle_knockdown"].item()
+        self.assertAlmostEqual(pen1, -5.0, places=4)
+
+        # Step 2: full knockdown (disp = 0.30m > 0.18m) -> incremental penalty only -3.0 (total -8.0)
+        env.track.hurdle_entities[0].pos[0, 0] = 5.30
+        env.step(torch.zeros((1, 12)))
+        _, terms2 = compute_rewards(env, env.reward_weights)
+        pen2 = terms2["hurdle_contact"].item() + terms2["hurdle_knockdown"].item()
+        self.assertAlmostEqual(pen2, -3.0, places=4)
+        self.assertAlmostEqual(pen1 + pen2, -8.0, places=4)
+
+    def test_15_stall_termination_after_grace_period(self) -> None:
+        """Standstill robot is protected during 1.0s grace period, then terminated by stall with penalty."""
+        env = _build_hurdle_test_env()
+        env.robot.pos[0] = torch.tensor([0.0, 0.0, 0.35])
+        env.robot.vel[0] = torch.tensor([0.0, 0.0, 0.0])
+        env.pos_x_history[:] = 0.0
+        _set_feet(env, [(0.15, 0.12, 0.02), (0.15, -0.12, 0.02), (-0.15, 0.12, 0.02), (-0.15, -0.12, 0.02)])
+
+        # Steps 1..99: still before grace(50) + window(50) = 100 steps -> not stalled
+        for _ in range(99):
+            _, _, dones, _ = env.step(torch.zeros((1, 12)))
+            self.assertFalse(bool(env.stalled_buf[0].item()))
+            self.assertFalse(bool(dones[0].item()))
+
+        # Step 100: progress over 1.0s is 0.0 < 0.15m -> stall termination
+        _, rew, dones, extras = env.step(torch.zeros((1, 12)))
+        self.assertTrue(bool(env.stalled_buf[0].item()))
+        self.assertTrue(bool(dones[0].item()))
+        self.assertEqual(extras["time_outs"][0].item(), 0.0)
+        self.assertLess(rew[0].item(), -2.5)
 
 
 if __name__ == "__main__":

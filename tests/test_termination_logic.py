@@ -97,7 +97,12 @@ def _build_stub_env(num_envs: int = 8, auto_reset: bool = True) -> HurdleEnv:
     env.finish_line_x = 20.0
     env.num_hurdles = 0
     env.hurdle_width_m = 1.4
+    env.foot_radius = 0.022
     env.foot_contact_height_thresh = 0.035
+    env.jump_tracking_velocity_width = 1.10
+    env.stall_window_steps = 50
+    env.stall_grace_steps = 50
+    env.stall_min_progress_m = 0.15
     env.track = TrackArtifacts(ground=None, hurdle_entities=[], hurdle_init_positions=[], finish_line_x=20.0)
     env.scene = _MockScene()
     env.robot = _MockRobot(num_envs, 12)
@@ -105,6 +110,8 @@ def _build_stub_env(num_envs: int = 8, auto_reset: bool = True) -> HurdleEnv:
         types.SimpleNamespace(get_pos=lambda: torch.zeros((num_envs, 3), dtype=torch.float32))
         for _ in range(4)
     ]
+    env.foot_uses_offset = [False] * 4
+    env.foot_local_offset_tensor = torch.zeros((4, 3), dtype=torch.float32)
     env.motors_dof_idx = list(range(12))
     env.default_dof_pos = torch.zeros(12, dtype=torch.float32)
     env.base_init_pos = torch.tensor([-0.45, 0.0, 0.42], dtype=torch.float32)
@@ -129,6 +136,7 @@ def _build_stub_env(num_envs: int = 8, auto_reset: bool = True) -> HurdleEnv:
     env.torques = torch.zeros((num_envs, 12), dtype=torch.float32)
     env.base_pos = torch.zeros((num_envs, 3), dtype=torch.float32)
     env.last_base_pos_x = torch.zeros(num_envs, dtype=torch.float32)
+    env.pos_x_history = torch.full((num_envs, 50), -0.45, dtype=torch.float32)
     env.base_quat = env.base_init_quat.unsqueeze(0).repeat(num_envs, 1)
     env.base_roll = torch.zeros(num_envs, dtype=torch.float32)
     env.base_pitch = torch.zeros(num_envs, dtype=torch.float32)
@@ -145,17 +153,24 @@ def _build_stub_env(num_envs: int = 8, auto_reset: bool = True) -> HurdleEnv:
     env.foot_pos = torch.zeros((num_envs, 4, 3), dtype=torch.float32)
     env.prev_foot_pos = torch.zeros((num_envs, 4, 3), dtype=torch.float32)
     env.foot_in_contact = torch.ones((num_envs, 4), dtype=torch.bool)
+    env.prev_foot_in_contact = torch.ones((num_envs, 4), dtype=torch.bool)
     env.all_feet_airborne_steps = torch.zeros(num_envs, dtype=torch.long)
     env.newly_takeoff = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_flight = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_foot_clearance_score = torch.zeros(num_envs, dtype=torch.float32)
+    env.step_foot_approach_score = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_landing_stability_score = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_cleared_count = torch.zeros(num_envs, dtype=torch.long)
     env.newly_jump_cleared_count = torch.zeros(num_envs, dtype=torch.long)
-    env.newly_contacted_count = torch.zeros(num_envs, dtype=torch.long)
-    env.newly_knocked_count = torch.zeros(num_envs, dtype=torch.long)
+    env.newly_contacted_weight = torch.zeros(num_envs, dtype=torch.float32)
+    env.newly_knocked_weight = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_bypassed_count = torch.zeros(num_envs, dtype=torch.long)
+    env.newly_missed_crossing = torch.zeros(num_envs, dtype=torch.long)
+    env.in_jump_phase = torch.zeros(num_envs, dtype=torch.bool)
     env.phase_scales = {}
+    env.hurdle_fail_term_buf = torch.zeros(num_envs, dtype=torch.bool)
+    env.invalid_finish_buf = torch.zeros(num_envs, dtype=torch.bool)
+    env.stalled_buf = torch.zeros(num_envs, dtype=torch.bool)
     env.finished_buf = torch.zeros(num_envs, dtype=torch.bool)
     env.newly_finished = torch.zeros(num_envs, dtype=torch.bool)
     env.physical_fall_buf = torch.zeros(num_envs, dtype=torch.bool)
