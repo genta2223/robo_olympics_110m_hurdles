@@ -169,6 +169,12 @@ def main() -> None:
     physical_fall_count = 0
     out_of_lane_count = 0
     timeout_count = 0
+    failure_episodes: List[Dict[str, Any]] = []
+    fall_trigger_counts: Dict[str, int] = {
+        "roll_exceeded": 0,
+        "pitch_exceeded": 0,
+        "low_base_height": 0,
+    }
     finish_times: List[float] = []
     episode_distances: List[float] = []
     abs_lateral_errors: List[float] = []
@@ -230,16 +236,50 @@ def main() -> None:
         finished = bool(env.finished_buf[0].item())
         physical_fall = bool(env.physical_fall_buf[0].item())
         out_of_lane = bool(env.out_of_lane_buf[0].item())
+        term_time_sec = float(env.episode_length_buf[0].item()) * env.dt
 
         if finished:
             goal_success_count += 1
-            finish_times.append(float(env.episode_length_buf[0].item()) * env.dt)
-        elif physical_fall:
-            physical_fall_count += 1
-        elif out_of_lane:
-            out_of_lane_count += 1
+            finish_times.append(term_time_sec)
         else:
-            timeout_count += 1
+            term_reason = "timeout"
+            fall_trigger = None
+            if physical_fall:
+                physical_fall_count += 1
+                term_reason = "physical_fall"
+                roll_abs = abs(float(env.base_roll[0].item()))
+                pitch_abs = abs(float(env.base_pitch[0].item()))
+                base_h = float(env.base_pos[0, 2].item())
+                triggers: List[str] = []
+                if roll_abs > env.term_roll_rad:
+                    fall_trigger_counts["roll_exceeded"] += 1
+                    triggers.append("roll")
+                if pitch_abs > env.term_pitch_rad:
+                    fall_trigger_counts["pitch_exceeded"] += 1
+                    triggers.append("pitch")
+                if base_h < env.term_base_height:
+                    fall_trigger_counts["low_base_height"] += 1
+                    triggers.append("base_height")
+                fall_trigger = "+".join(triggers) if triggers else "unknown"
+            elif out_of_lane:
+                out_of_lane_count += 1
+                term_reason = "out_of_lane"
+            else:
+                timeout_count += 1
+
+            failure_episodes.append(
+                {
+                    "episode": ep,
+                    "termination_reason": term_reason,
+                    "fall_trigger": fall_trigger,
+                    "termination_x_m": round(float(env.base_pos[0, 0].item()), 3),
+                    "termination_y_m": round(float(env.base_pos[0, 1].item()), 3),
+                    "termination_time_sec": round(term_time_sec, 3),
+                    "roll_deg": round(math.degrees(float(env.base_roll[0].item())), 2),
+                    "pitch_deg": round(math.degrees(float(env.base_pitch[0].item())), 2),
+                    "base_height_m": round(float(env.base_pos[0, 2].item()), 3),
+                }
+            )
 
         if env.num_hurdles > 0:
             cleared = int(env.hurdle_cleared[0].sum().item())
@@ -284,6 +324,24 @@ def main() -> None:
         "final_action_noise_std": round(final_action_noise_std, 4),
     }
 
+    failure_summary = {
+        "total_failures": len(failure_episodes),
+        "physical_fall_count": physical_fall_count,
+        "out_of_lane_count": out_of_lane_count,
+        "timeout_count": timeout_count,
+        "fall_trigger_counts": fall_trigger_counts,
+        "mean_failure_x_m": (
+            round(float(np.mean([f["termination_x_m"] for f in failure_episodes])), 3)
+            if failure_episodes
+            else None
+        ),
+        "mean_failure_time_sec": (
+            round(float(np.mean([f["termination_time_sec"] for f in failure_episodes])), 3)
+            if failure_episodes
+            else None
+        ),
+    }
+
     summary = {
         "run_id": args.run_id,
         "stage": stage,
@@ -294,6 +352,8 @@ def main() -> None:
         "eval_randomized_reset": randomize_reset,
         "reward_weights": cfg.get("reward_weights", {}),
         "metrics": metrics,
+        "failure_summary": failure_summary,
+        "failure_episodes": failure_episodes[:50],
     }
 
     os.makedirs(args.audit_dir, exist_ok=True)

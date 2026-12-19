@@ -218,10 +218,20 @@ def main() -> None:
     with open(os.path.join(output_dir, "config_used.yaml"), "w", encoding="utf-8") as f:
         yaml.safe_dump(cfg, f, sort_keys=False)
 
+    train_section = cfg.get("train", {})
+    train_randomize_reset = bool(train_section.get("randomize_reset", False))
+
     backend = gs.gpu if device.startswith("cuda") and torch.cuda.is_available() else gs.cpu
     gs.init(backend=backend, logging_level="warning")
 
-    env = HurdleEnv(cfg=cfg, device=device, show_viewer=False, add_camera=False, auto_reset=True)
+    env = HurdleEnv(
+        cfg=cfg,
+        device=device,
+        show_viewer=False,
+        add_camera=False,
+        auto_reset=True,
+        randomize_reset=train_randomize_reset,
+    )
     train_cfg = build_rsl_rl_cfg(cfg, run_id=run_id)
     history_path = os.path.join(output_dir, "training_history.json")
 
@@ -263,12 +273,16 @@ def main() -> None:
         "stage": stage,
         "parent_checkpoint": parent_checkpoint,
         "config_path": args.config,
+        "train_randomize_reset": train_randomize_reset,
     }
     with open(os.path.join(output_dir, "run_metadata.json"), "w", encoding="utf-8") as f:
         json.dump(run_meta, f, indent=2)
 
     max_iters = int(cfg["ppo"]["max_iterations"])
-    print(f"[train] Starting run_id={run_id} | stage={stage} | envs={env.num_envs} | iters={max_iters} | dir={output_dir}")
+    print(
+        f"[train] Starting run_id={run_id} | stage={stage} | envs={env.num_envs} | "
+        f"iters={max_iters} | randomize_reset={train_randomize_reset} | dir={output_dir}"
+    )
     runner.learn(num_learning_iterations=max_iters, init_at_random_ep_len=True)
     runner.save_history()
 
