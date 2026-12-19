@@ -1,0 +1,41 @@
+# Heavy model checkpoints & media (stored in Google Drive, never in Git)
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.mp4
+*.gif
+*.avi
+*.mov
+*.webm
+
+# Training logs & large outputs
+logs/
+runs/
+outputs/
+wandb/
+*.tfevents*
+events.out.tfevents.*
+
+# Generated temporary URDF/assets
+assets/generated/
+*.urdf.tmp
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# Jupyter & OS
+.ipynb_checkpoints/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo

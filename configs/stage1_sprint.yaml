@@ -1,0 +1,78 @@
+# Stage 1: Flat-Track High-Speed Sprint Configuration
+# Purpose: Train stable, fast straight-line sprinting on the tartan track before introducing tall hurdles.
+
+stage: "stage1_sprint"
+seed: 42
+
+env:
+  num_envs: 1024
+  dt: 0.02
+  substeps: 2
+  episode_length_s: 12.0
+  action_scale: 0.25
+  clip_actions: 10.0
+  kp: 25.0
+  kv: 0.6
+  target_vx: 2.8
+  base_height_target: 0.32
+  termination_pitch_deg: 55.0
+  termination_roll_deg: 55.0
+  termination_base_height: 0.14
+  termination_lane_half_width: 1.15
+  hurdle_knock_tilt_deg: 35.0
+  hurdle_knock_disp_m: 0.18
+
+track:
+  length_m: 40.0
+  finish_line_x: 32.0
+  lane_width_m: 1.8
+  hurdle_positions: []
+  hurdle_height_m: 0.0
+  hurdle_width_m: 1.4
+  hurdle_mass_kg: 0.8
+
+reward_weights:
+  tracking_lin_vel_x: 3.0
+  forward_progress: 1.5
+  tracking_lin_vel_y: 0.6
+  tracking_ang_vel_z: 0.5
+  base_height: -2.5
+  orientation_flat: -2.0
+  lin_vel_z: -0.8
+  ang_vel_xy: -0.05
+  action_rate: -0.015
+  torque_l2: -0.0002
+  dof_vel_l2: -0.0005
+  similar_to_default: -0.08
+  lane_center: -0.6
+  hurdle_clearance: 0.0
+  hurdle_knockdown: 0.0
+  finish_bonus: 25.0
+  fall_penalty: -15.0
+  alive_bonus: 0.2
+
+ppo:
+  max_iterations: 400
+  num_steps_per_env: 24
+  save_interval: 100
+  policy_hidden_dims: [512, 256, 128]
+  critic_hidden_dims: [512, 256, 128]
+  activation: "elu"
+  init_noise_std: 1.0
+  learning_rate: 1.0e-3
+  clip_param: 0.2
+  entropy_coef: 0.01
+  num_learning_epochs: 5
+  num_mini_batches: 4
+  gamma: 0.99
+  lam: 0.95
+  desired_kl: 0.01
+  max_grad_norm: 1.0
+
+eval:
+  num_eval_episodes: 8
+  max_steps: 500
+  video_fps: 30
+  camera_res: [640, 480]
+  camera_offset: [0.6, -2.8, 0.9]
+  camera_lookat_offset: [0.8, 0.0, 0.30]

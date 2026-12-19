@@ -1,0 +1,7 @@
+genesis-world>=0.2.1
+rsl-rl-lib==2.2.4
+pyyaml>=6.0
+numpy>=1.24.0
+matplotlib>=3.7.0
+imageio[ffmpeg]>=2.31.0
+tensorboard>=2.14.0
