@@ -1,0 +1,28 @@
+{
+  "run_id": "stage2ab_v4c_phase_adaptive_0080_20261219_153523",
+  "stage": "stage2ab_v4c_phase_adaptive_0080",
+  "checkpoint_used": "model_3041.pt",
+  "parent_checkpoint": "/content/drive/MyDrive/PAI2_Hurdles/runs/stage2ab_v4b_hurdle_0080_20261219_140829/model_2892.pt",
+  "total_iterations": 3041,
+  "eval_episodes": 100,
+  "eval_randomized_reset": true,
+  "evaluation_distribution": {
+    "hurdle_height_m": 0.08,
+    "hurdle_x_jitter_m": 0.3,
+    "nominal_position_probability": 0.2,
+    "num_episodes": 100
+  },
+  "metrics": {
+    "completion_rate": 0.70,
+    "goal_success_rate": 0.70,
+    "clean_clear_rate": 0.71,
+    "jump_clear_rate": 0.70,
+    "hurdle_contact_rate": 0.27,
+    "hurdle_knockdown_rate": 0.04,
+    "physical_fall_rate": 0.02,
+    "steady_state_velocity_mps": 1.5423,
+    "mean_abs_lateral_error_m": 0.1309,
+    "max_base_height_m": 0.4508,
+    "final_action_noise_std": 0.3812
+  }
+}
