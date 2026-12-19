@@ -72,7 +72,7 @@ ppo:
 eval:
   num_eval_episodes: 8
   max_steps: 500
-  video_fps: 30
+  video_fps: 50
   camera_res: [640, 480]
   camera_offset: [0.6, -2.8, 0.9]
   camera_lookat_offset: [0.8, 0.0, 0.30]

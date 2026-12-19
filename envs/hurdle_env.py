@@ -171,8 +171,8 @@ class HurdleEnv:
 
         # Map motor DOF indices & configure PD gains
         self.motors_dof_idx = [self.robot.get_joint(name).dof_idx_local for name in GO2_JOINT_NAMES]
-        self.robot.set_dofs_kp([self.kp] * self.num_actions, self.motors_dof_idx)
-        self.robot.set_dofs_kv([self.kv] * self.num_actions, self.motors_dof_idx)
+        self.robot.set_dofs_kp([self.kp] * self.num_actions, dofs_idx_local=self.motors_dof_idx)
+        self.robot.set_dofs_kv([self.kv] * self.num_actions, dofs_idx_local=self.motors_dof_idx)
 
         self.default_dof_pos = torch.tensor(
             [GO2_DEFAULT_JOINT_ANGLES[name] for name in GO2_JOINT_NAMES],
@@ -252,8 +252,8 @@ class HurdleEnv:
         self.base_lin_vel[:] = quat_rotate_inverse(self.base_quat, world_lin_vel)
         self.base_ang_vel[:] = quat_rotate_inverse(self.base_quat, world_ang_vel)
         self.projected_gravity[:] = quat_rotate_inverse(self.base_quat, self.global_gravity)
-        self.dof_pos[:] = self._to_tensor(self.robot.get_dofs_position(self.motors_dof_idx))
-        self.dof_vel[:] = self._to_tensor(self.robot.get_dofs_velocity(self.motors_dof_idx))
+        self.dof_pos[:] = self._to_tensor(self.robot.get_dofs_position(dofs_idx_local=self.motors_dof_idx))
+        self.dof_vel[:] = self._to_tensor(self.robot.get_dofs_velocity(dofs_idx_local=self.motors_dof_idx))
 
     def _update_hurdle_metrics(self) -> None:
         self.newly_knocked_count.zero_()
@@ -402,7 +402,7 @@ class HurdleEnv:
         self.last_base_pos_x[:] = self.base_pos[:, 0]
 
         target_dof_pos = self.actions * self.action_scale + self.default_dof_pos
-        self.robot.control_dofs_position(target_dof_pos, self.motors_dof_idx)
+        self.robot.control_dofs_position(target_dof_pos, dofs_idx_local=self.motors_dof_idx)
         self.scene.step()
 
         self.episode_length_buf += 1

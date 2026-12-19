@@ -25,6 +25,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import genesis as gs  # noqa: E402
+import imageio.v2 as imageio  # noqa: E402
 import numpy as np  # noqa: E402
 from rsl_rl.runners import OnPolicyRunner  # noqa: E402
 import torch  # noqa: E402
@@ -115,7 +116,8 @@ def main() -> None:
     stage = str(cfg.get("stage", "stage0_smoke"))
     num_episodes = int(args.num_episodes or eval_cfg.get("num_eval_episodes", 4))
     max_steps = int(eval_cfg.get("max_steps", 300))
-    video_fps = int(eval_cfg.get("video_fps", 30))
+    sim_fps = max(1, int(round(1.0 / float(cfg["env"]["dt"]))))
+    video_fps = min(int(eval_cfg.get("video_fps", sim_fps)), sim_fps)
 
     ckpt_path = resolve_checkpoint(args.run_dir, args.checkpoint)
     total_iterations = infer_total_iterations(ckpt_path, cfg)
@@ -153,9 +155,7 @@ def main() -> None:
     for ep in range(num_episodes):
         obs, _ = env.reset()
         recording_this_ep = record_video and (ep == 0) and (env.cam is not None)
-        if recording_this_ep:
-            env.update_tracking_camera(env_idx=0)
-            env.cam.start_recording()
+        recorded_frames: List[np.ndarray] = []
 
         with torch.no_grad():
             for _step in range(max_steps):
@@ -169,15 +169,23 @@ def main() -> None:
 
                 if recording_this_ep:
                     env.update_tracking_camera(env_idx=0)
-                    env.cam.render()
+                    render_out = env.cam.render(rgb=True)
+                    rgb = render_out[0] if isinstance(render_out, tuple) else render_out
+                    if isinstance(rgb, torch.Tensor):
+                        rgb = rgb.detach().cpu().numpy()
+                    if rgb is not None:
+                        rgb_u8 = np.asarray(rgb, dtype=np.uint8)
+                        if rgb_u8.ndim == 3 and rgb_u8.shape[-1] == 4:
+                            rgb_u8 = rgb_u8[:, :, :3]
+                        recorded_frames.append(rgb_u8)
 
                 if bool(dones[0].item()):
                     break
 
-        if recording_this_ep:
+        if recording_this_ep and recorded_frames:
             os.makedirs(args.run_dir, exist_ok=True)
-            env.cam.stop_recording(save_to_filename=mp4_path, fps=video_fps)
-            print(f"[eval] Saved headless MP4 video: {mp4_path}")
+            imageio.mimsave(mp4_path, recorded_frames, fps=video_fps)
+            print(f"[eval] Saved headless MP4 video ({len(recorded_frames)} frames @ {video_fps} fps): {mp4_path}")
 
         finished = bool(env.finished_buf[0].item())
         fell = bool(env.fell_buf[0].item())
