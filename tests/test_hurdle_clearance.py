@@ -788,8 +788,9 @@ class TestHurdleClearance(unittest.TestCase):
     def test_22_diagnostic_presented_x_only_changes_obs_cols(self) -> None:
         """diagnostic_presented_x alters ONLY obs cols 50, 53, 56..59 without touching physical hurdle state."""
         env = _build_hurdle_test_env(num_envs=2, hurdle_positions=[4.90], hurdle_height_m=0.08, num_obs=68)
-        env.robot.pos[:] = torch.tensor([4.20, 0.05, 0.35])
+        env.robot.pos[:] = torch.tensor([4.40, 0.05, 0.35])
         env.base_pos[:] = env.robot.pos.clone()
+        env.foot_pos[:, :, 0] = torch.tensor([[4.55, 4.55, 4.25, 4.25], [4.55, 4.55, 4.25, 4.25]])
         env._compute_observations()
         obs_baseline = env.obs_buf.clone()
 
