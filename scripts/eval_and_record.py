@@ -279,6 +279,12 @@ def main() -> None:
     total_hurdles_geometric_pass = 0
     total_hurdles_cleared = 0
     total_hurdles_jump_cleared = 0
+    total_hurdles_phys_jump_landed = 0
+    total_hurdles_verified = 0
+    total_hurdles_clean_and_verified = 0
+    total_hurdles_clean_without_verified = 0
+    total_hurdles_legacy_without_verified = 0
+    total_hurdles_verified_without_legacy = 0
     total_hurdles_contacted = 0
     total_hurdles_knocked = 0
     total_hurdles_bypassed = 0
@@ -319,6 +325,12 @@ def main() -> None:
         snap_geom = torch.zeros(batch_envs, device=dev, dtype=torch.long)
         snap_cleared = torch.zeros(batch_envs, device=dev, dtype=torch.long)
         snap_jump_cleared = torch.zeros(batch_envs, device=dev, dtype=torch.long)
+        snap_phys_jump_landed = torch.zeros(batch_envs, device=dev, dtype=torch.long)
+        snap_verified = torch.zeros(batch_envs, device=dev, dtype=torch.long)
+        snap_clean_and_verified = torch.zeros(batch_envs, device=dev, dtype=torch.long)
+        snap_clean_without_verified = torch.zeros(batch_envs, device=dev, dtype=torch.long)
+        snap_legacy_without_verified = torch.zeros(batch_envs, device=dev, dtype=torch.long)
+        snap_verified_without_legacy = torch.zeros(batch_envs, device=dev, dtype=torch.long)
         snap_contacted = torch.zeros(batch_envs, device=dev, dtype=torch.long)
         snap_knocked = torch.zeros(batch_envs, device=dev, dtype=torch.long)
         snap_bypassed = torch.zeros(batch_envs, device=dev, dtype=torch.long)
@@ -357,11 +369,27 @@ def main() -> None:
                     snap_roll = torch.where(just_done, eval_env.base_roll, snap_roll)
                     snap_pitch = torch.where(just_done, eval_env.base_pitch, snap_pitch)
                     if eval_env.num_hurdles > 0:
+                        h_clean = eval_env.hurdle_cleared
+                        h_legacy = eval_env.hurdle_jump_cleared
+                        h_phys = eval_env.hurdle_physical_jump_landed
+                        h_ver = eval_env.hurdle_verified_rewarded
                         snap_hurdle_x = torch.where(just_done, eval_env.hurdle_initial_x[:, 0], snap_hurdle_x)
                         snap_geom = torch.where(just_done, eval_env.hurdle_geometric_pass.sum(dim=1), snap_geom)
-                        snap_cleared = torch.where(just_done, eval_env.hurdle_cleared.sum(dim=1), snap_cleared)
-                        snap_jump_cleared = torch.where(
-                            just_done, eval_env.hurdle_jump_cleared.sum(dim=1), snap_jump_cleared
+                        snap_cleared = torch.where(just_done, h_clean.sum(dim=1), snap_cleared)
+                        snap_jump_cleared = torch.where(just_done, h_legacy.sum(dim=1), snap_jump_cleared)
+                        snap_phys_jump_landed = torch.where(just_done, h_phys.sum(dim=1), snap_phys_jump_landed)
+                        snap_verified = torch.where(just_done, h_ver.sum(dim=1), snap_verified)
+                        snap_clean_and_verified = torch.where(
+                            just_done, (h_clean & h_ver).sum(dim=1), snap_clean_and_verified
+                        )
+                        snap_clean_without_verified = torch.where(
+                            just_done, (h_clean & (~h_ver)).sum(dim=1), snap_clean_without_verified
+                        )
+                        snap_legacy_without_verified = torch.where(
+                            just_done, (h_legacy & (~h_ver)).sum(dim=1), snap_legacy_without_verified
+                        )
+                        snap_verified_without_legacy = torch.where(
+                            just_done, (h_ver & (~h_legacy)).sum(dim=1), snap_verified_without_legacy
                         )
                         snap_contacted = torch.where(just_done, eval_env.hurdle_contacted.sum(dim=1), snap_contacted)
                         snap_knocked = torch.where(just_done, eval_env.hurdle_knocked.sum(dim=1), snap_knocked)
@@ -452,6 +480,12 @@ def main() -> None:
                 total_hurdles_geometric_pass += int(snap_geom[i].item())
                 total_hurdles_cleared += int(snap_cleared[i].item())
                 total_hurdles_jump_cleared += int(snap_jump_cleared[i].item())
+                total_hurdles_phys_jump_landed += int(snap_phys_jump_landed[i].item())
+                total_hurdles_verified += int(snap_verified[i].item())
+                total_hurdles_clean_and_verified += int(snap_clean_and_verified[i].item())
+                total_hurdles_clean_without_verified += int(snap_clean_without_verified[i].item())
+                total_hurdles_legacy_without_verified += int(snap_legacy_without_verified[i].item())
+                total_hurdles_verified_without_legacy += int(snap_verified_without_legacy[i].item())
                 total_hurdles_contacted += int(snap_contacted[i].item())
                 knocked_i = int(snap_knocked[i].item())
                 total_hurdles_knocked += knocked_i
@@ -513,6 +547,27 @@ def main() -> None:
         ),
         "jump_clear_rate": (
             round(total_hurdles_jump_cleared / total_hurdles_faced, 4) if total_hurdles_faced > 0 else None
+        ),
+        "legacy_jump_clear_rate": (
+            round(total_hurdles_jump_cleared / total_hurdles_faced, 4) if total_hurdles_faced > 0 else None
+        ),
+        "physical_jump_landed_rate": (
+            round(total_hurdles_phys_jump_landed / total_hurdles_faced, 4) if total_hurdles_faced > 0 else None
+        ),
+        "verified_airborne_clear_rate": (
+            round(total_hurdles_verified / total_hurdles_faced, 4) if total_hurdles_faced > 0 else None
+        ),
+        "verified_given_clean": (
+            round(total_hurdles_clean_and_verified / total_hurdles_cleared, 4) if total_hurdles_cleared > 0 else None
+        ),
+        "clean_without_verified_rate": (
+            round(total_hurdles_clean_without_verified / total_hurdles_faced, 4) if total_hurdles_faced > 0 else None
+        ),
+        "legacy_without_verified_rate": (
+            round(total_hurdles_legacy_without_verified / total_hurdles_faced, 4) if total_hurdles_faced > 0 else None
+        ),
+        "verified_without_legacy_rate": (
+            round(total_hurdles_verified_without_legacy / total_hurdles_faced, 4) if total_hurdles_faced > 0 else None
         ),
         "hurdle_contact_rate": (
             round(total_hurdles_contacted / total_hurdles_faced, 4) if total_hurdles_faced > 0 else None

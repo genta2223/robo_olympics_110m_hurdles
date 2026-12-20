@@ -75,6 +75,8 @@ def _run_parallel_condition(
     snap_ool = torch.zeros(B, device=dev, dtype=torch.bool)
     snap_clean = torch.zeros(B, device=dev, dtype=torch.bool)
     snap_jump = torch.zeros(B, device=dev, dtype=torch.bool)
+    snap_phys_jump = torch.zeros(B, device=dev, dtype=torch.bool)
+    snap_verified = torch.zeros(B, device=dev, dtype=torch.bool)
     snap_contact = torch.zeros(B, device=dev, dtype=torch.bool)
     snap_knock = torch.zeros(B, device=dev, dtype=torch.bool)
     snap_bypass = torch.zeros(B, device=dev, dtype=torch.bool)
@@ -100,6 +102,8 @@ def _run_parallel_condition(
                 snap_ool = torch.where(just_done, env.out_of_lane_buf, snap_ool)
                 snap_clean = torch.where(just_done, env.hurdle_cleared[:, 0], snap_clean)
                 snap_jump = torch.where(just_done, env.hurdle_jump_cleared[:, 0], snap_jump)
+                snap_phys_jump = torch.where(just_done, env.hurdle_physical_jump_landed[:, 0], snap_phys_jump)
+                snap_verified = torch.where(just_done, env.hurdle_verified_rewarded[:, 0], snap_verified)
                 snap_contact = torch.where(just_done, env.hurdle_contacted[:, 0], snap_contact)
                 snap_knock = torch.where(just_done, env.hurdle_knocked[:, 0], snap_knock)
                 snap_bypass = torch.where(just_done, env.hurdle_bypassed[:, 0], snap_bypass)
@@ -119,6 +123,12 @@ def _run_parallel_condition(
     )
     mean_y_pre_m = round(float(y_pre[pre_recorded].mean().item()), 4) if y_pre_count > 0 else None
 
+    clean_count = int(snap_clean.sum().item())
+    verified_given_clean = (
+        round(float((snap_clean & snap_verified).sum().item()) / clean_count, 4) if clean_count > 0 else None
+    )
+    jump_rate = round(float(snap_jump.float().mean().item()), 4)
+
     return {
         "num_trials": B,
         "physical_x_m": hx_nom,
@@ -127,7 +137,14 @@ def _run_parallel_condition(
         "jitter_m": float(jitter_m),
         "goal_success_rate": round(float(snap_finished.float().mean().item()), 4),
         "clean_clear_rate": round(float(snap_clean.float().mean().item()), 4),
-        "jump_clear_rate": round(float(snap_jump.float().mean().item()), 4),
+        "jump_clear_rate": jump_rate,
+        "legacy_jump_clear_rate": jump_rate,
+        "physical_jump_landed_rate": round(float(snap_phys_jump.float().mean().item()), 4),
+        "verified_airborne_clear_rate": round(float(snap_verified.float().mean().item()), 4),
+        "verified_given_clean": verified_given_clean,
+        "clean_without_verified_rate": round(float((snap_clean & (~snap_verified)).float().mean().item()), 4),
+        "legacy_without_verified_rate": round(float((snap_jump & (~snap_verified)).float().mean().item()), 4),
+        "verified_without_legacy_rate": round(float((snap_verified & (~snap_jump)).float().mean().item()), 4),
         "hurdle_contact_rate": round(float(snap_contact.float().mean().item()), 4),
         "hurdle_knockdown_rate": round(float(snap_knock.float().mean().item()), 4),
         "hurdle_bypass_rate": round(float(snap_bypass.float().mean().item()), 4),
@@ -143,11 +160,12 @@ def _run_parallel_condition(
 def _print_markdown_summary(report: Dict[str, Any]) -> None:
     dh = float(report.get("diagnostic_height_m", 0.08))
     print(f"\n### E01: {dh*100:.1f}cm Position Sweep (jitter=0.0, paired seed=8100, N={report['num_trials_per_condition']} each)")
-    print("| x_m | clean_clear | jump_clear | contact | knockdown | y_pre_n | neg_y_pre_rate | mean_y_pre_m | rel_fail_x |")
-    print("|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+    print("| x_m | clean_clear | jump_clear | verified | contact | knockdown | y_pre_n | neg_y_pre_rate | mean_y_pre_m | rel_fail_x |")
+    print("|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
     for row in report["E01_position_sweep"]:
         print(
             f"| {row['physical_x_m']:.2f} | {row['clean_clear_rate']:.2f} | {row['jump_clear_rate']:.2f} | "
+            f"{row['verified_airborne_clear_rate']:.2f} | "
             f"{row['hurdle_contact_rate']:.2f} | {row['hurdle_knockdown_rate']:.2f} | "
             f"{row['y_pre_count']} | {row['neg_y_pre_rate']} | {row['mean_y_pre_m']} | {row['mean_relative_failure_x_m']} |"
         )
@@ -159,6 +177,11 @@ def _print_markdown_summary(report: Dict[str, Any]) -> None:
         f"gap_13={s1['position_gap_13']:.4f}"
     )
     print(
+        f"**E01_summary (bands)**: left_outer={s1['left_outer_mean']:.4f}, "
+        f"center_seven={s1['center_seven_mean']:.4f}, right_outer={s1['right_outer_mean']:.4f}, "
+        f"outer_six={s1['outer_six_mean']:.4f}, center_outer_gap={s1['center_outer_gap']:.4f}"
+    )
+    print(
         f"**E01_summary (legacy 9-pt)**: equal_pos_mean={s1['equal_position_mean']:.4f}, "
         f"bottom3_mean={s1['bottom3_mean']:.4f}, std={s1['position_std']:.4f}, "
         f"min={s1['min_clean_rate']:.4f}, max={s1['max_clean_rate']:.4f}, "
@@ -168,18 +191,19 @@ def _print_markdown_summary(report: Dict[str, Any]) -> None:
 
     e02 = report["E02_alignment_2x2"]
     print(f"\n### E02: {dh*100:.1f}cm Physical x Presented 2x2 Alignment (D_alignment = {e02['D_alignment']:.4f})")
-    print("| cell | phys_x | obs_x | clean_clear | jump_clear | contact |")
-    print("|:---|---:|---:|---:|---:|---:|")
+    print("| cell | phys_x | obs_x | clean_clear | jump_clear | verified | contact |")
+    print("|:---|---:|---:|---:|---:|---:|---:|")
     for cell_name in ("LL", "LR", "RL", "RR"):
         r = e02["cells"][cell_name]
         print(
             f"| {cell_name} | {r['physical_x_m']:.2f} | {r['presented_x_m']:.2f} | "
-            f"{r['clean_clear_rate']:.2f} | {r['jump_clear_rate']:.2f} | {r['hurdle_contact_rate']:.2f} |"
+            f"{r['clean_clear_rate']:.2f} | {r['jump_clear_rate']:.2f} | "
+            f"{r['verified_airborne_clear_rate']:.2f} | {r['hurdle_contact_rate']:.2f} |"
         )
 
     print("\n### E04 (10cm Narrow), E07 (8cm Wide), & E10 (10cm Wide)")
-    print("| test | height_m | jitter_m | clean_clear | jump_clear | contact | knockdown | phys_fall | rel_fail_x |")
-    print("|:---|---:|---:|---:|---:|---:|---:|---:|---:|")
+    print("| test | height_m | jitter_m | clean_clear | jump_clear | verified | contact | knockdown | phys_fall | rel_fail_x |")
+    print("|:---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
     for label, r in [
         ("E04_10cm_zeroshot", report["E04_10cm_zeroshot"]),
         ("E07_8cm_jitter_030", report["E07_8cm_jitter_030"]),
@@ -187,7 +211,8 @@ def _print_markdown_summary(report: Dict[str, Any]) -> None:
     ]:
         print(
             f"| {label} | {r['hurdle_height_m']:.3f} | {r['jitter_m']:.2f} | {r['clean_clear_rate']:.2f} | "
-            f"{r['jump_clear_rate']:.2f} | {r['hurdle_contact_rate']:.2f} | {r['hurdle_knockdown_rate']:.2f} | "
+            f"{r['jump_clear_rate']:.2f} | {r['verified_airborne_clear_rate']:.2f} | "
+            f"{r['hurdle_contact_rate']:.2f} | {r['hurdle_knockdown_rate']:.2f} | "
             f"{r['physical_fall_rate']:.2f} | {r['mean_relative_failure_x_m']} |"
         )
 
@@ -291,6 +316,13 @@ def main() -> None:
         mean_9 = sum(rates_9) / len(rates_9)
         std_9 = math.sqrt(sum((r - mean_9) ** 2 for r in rates_9) / len(rates_9))
 
+        # Position band stats (left outer / center 7 / right outer)
+        left_outer_mean = sum(e01_by_x[x] for x in (4.70, 4.75, 4.80)) / 3.0
+        center_seven_mean = sum(e01_by_x[x] for x in (4.85, 4.90, 4.95, 5.00, 5.05, 5.10, 5.15)) / 7.0
+        right_outer_mean = sum(e01_by_x[x] for x in (5.20, 5.25, 5.30)) / 3.0
+        outer_six_mean = (left_outer_mean + right_outer_mean) / 2.0
+        center_outer_gap = center_seven_mean - outer_six_mean
+
         e01_sum = {
             "paired_seed": paired_seed,
             "diagnostic_height_m": diag_height,
@@ -300,6 +332,11 @@ def main() -> None:
             "min_clean_rate_13": round(sorted_13[0], 4),
             "max_clean_rate_13": round(sorted_13[-1], 4),
             "position_gap_13": round(sorted_13[-1] - sorted_13[0], 4),
+            "left_outer_mean": round(left_outer_mean, 4),
+            "center_seven_mean": round(center_seven_mean, 4),
+            "right_outer_mean": round(right_outer_mean, 4),
+            "outer_six_mean": round(outer_six_mean, 4),
+            "center_outer_gap": round(center_outer_gap, 4),
             "equal_position_mean": round(mean_9, 4),
             "bottom3_mean": round(sum(sorted_9[:3]) / 3.0, 4),
             "position_std": round(std_9, 4),
