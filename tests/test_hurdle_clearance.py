@@ -1075,6 +1075,96 @@ class TestHurdleClearance(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Absolute-position mixture is single-hurdle only."):
             env.reset_idx(torch.tensor([0], dtype=torch.long))
 
+    def test_30_hurdle_target_switch_geometric_pass_multi_and_single(self) -> None:
+        """geometric_pass switches obs from H1->H2 immediately while preserving delayed contact, last hurdle, and single-hurdle."""
+        env = _build_hurdle_test_env(hurdle_positions=[5.0, 8.5, 12.0], hurdle_height_m=0.10)
+        env.hurdle_target_switch = "geometric_pass"
+
+        # Before H1 geometric pass -> target is H1 (5.0)
+        has_act, target_hx = env._get_active_hurdle_targets()
+        self.assertTrue(bool(has_act[0].item()))
+        self.assertAlmostEqual(float(target_hx[0].item()), 5.0, places=5)
+
+        # Simulate H1 geometric pass (still unconfirmed for 0.30s) -> obs switches immediately to H2 (8.5)
+        env.hurdle_geometric_pass[0, 0] = True
+        has_act, target_hx = env._get_active_hurdle_targets()
+        self.assertTrue(bool(has_act[0].item()))
+        self.assertAlmostEqual(float(target_hx[0].item()), 8.5, places=5)
+        self.assertFalse(bool(env.hurdle_cleared[0, 0].item()))
+
+        # Delayed contact on H1 still fails H1 even though obs already switched to H2
+        env.track.hurdle_entities[0].pos[0, 0] = 5.10  # > 0.03m disp -> contact
+        env.robot.pos[0] = torch.tensor([5.30, 0.0, 0.35])
+        _set_feet(env, [(5.40, 0.12, 0.02), (5.40, -0.12, 0.02), (5.20, 0.12, 0.02), (5.20, -0.12, 0.02)])
+        env.step(torch.zeros((1, 12)))
+        self.assertTrue(bool(env.hurdle_failed[0, 0].item()))
+        self.assertFalse(bool(env.hurdle_cleared[0, 0].item()))
+
+        # Last hurdle (H3) must stay observed even after geometric_pass until clean confirmation
+        env2 = _build_hurdle_test_env(hurdle_positions=[5.0, 8.5, 12.0], hurdle_height_m=0.10)
+        env2.hurdle_target_switch = "geometric_pass"
+        env2.hurdle_cleared[0, 0] = True
+        env2.hurdle_cleared[0, 1] = True
+        env2.hurdle_geometric_pass[0, 2] = True
+        has_act, target_hx = env2._get_active_hurdle_targets()
+        self.assertTrue(bool(has_act[0].item()))
+        self.assertAlmostEqual(float(target_hx[0].item()), 12.0, places=5)
+
+        # Single-hurdle must remain unchanged under geometric_pass
+        env_single = _build_hurdle_test_env(hurdle_positions=[5.0], hurdle_height_m=0.10)
+        env_single.hurdle_target_switch = "geometric_pass"
+        env_single.hurdle_geometric_pass[0, 0] = True
+        has_act, target_hx = env_single._get_active_hurdle_targets()
+        self.assertTrue(bool(has_act[0].item()))
+        self.assertAlmostEqual(float(target_hx[0].item()), 5.0, places=5)
+
+    def test_31_spacing_sampling_distribution_and_guards(self) -> None:
+        """spacing_sampling generates independent d12/d23 within bounds, syncs entities, and enforces safety guards."""
+        torch.manual_seed(1234)
+        env = _build_hurdle_test_env(hurdle_positions=[5.0, 8.5, 12.0], hurdle_height_m=0.10)
+        env.use_spacing_sampling = True
+        env.spacing_sampling_cfg = {
+            "enabled": True,
+            "fixed_layout_probability": 0.30,
+            "first_hurdle_x_m": 5.00,
+            "nominal_spacing_m": 3.50,
+            "d12_jitter_m": 0.05,
+            "d23_jitter_m": 0.05,
+            "minimum_spacing_m": 3.30,
+        }
+        pts = env.sample_multi3_positions(2000)
+        self.assertEqual(tuple(pts.shape), (2000, 3))
+        self.assertTrue(torch.allclose(pts[:, 0], torch.full((2000,), 5.0)))
+        d12 = pts[:, 1] - pts[:, 0]
+        d23 = pts[:, 2] - pts[:, 1]
+        self.assertGreaterEqual(float(d12.min().item()), 3.4499)
+        self.assertLessEqual(float(d12.max().item()), 3.5501)
+        self.assertGreaterEqual(float(d23.min().item()), 3.4499)
+        self.assertLessEqual(float(d23.max().item()), 3.5501)
+        fixed_frac = float(((d12 == 3.5) & (d23 == 3.5)).float().mean().item())
+        self.assertGreater(fixed_frac, 0.25)
+        self.assertLess(fixed_frac, 0.35)
+
+        # reset_idx syncs physical hurdle entity X with hurdle_initial_x
+        env.reset_idx(torch.tensor([0], dtype=torch.long))
+        for h_idx in range(3):
+            self.assertAlmostEqual(
+                float(env.hurdle_initial_x[0, h_idx].item()),
+                float(env.track.hurdle_entities[h_idx].pos[0, 0].item()),
+                places=5,
+            )
+
+        # Guard 1: cannot combine with use_position_mixture
+        env.use_position_mixture = True
+        with self.assertRaisesRegex(ValueError, "cannot be combined"):
+            env.sample_multi3_positions(1)
+
+        # Guard 2: requires num_hurdles == 3
+        env_single = _build_hurdle_test_env(hurdle_positions=[5.0], hurdle_height_m=0.10)
+        env_single.use_spacing_sampling = True
+        with self.assertRaisesRegex(ValueError, "num_hurdles == 3"):
+            env_single.reset_idx(torch.tensor([0], dtype=torch.long))
+
 
 if __name__ == "__main__":
     unittest.main()

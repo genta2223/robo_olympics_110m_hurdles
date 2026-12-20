@@ -364,6 +364,7 @@ def main() -> None:
         auto_reset=True,
         randomize_reset=train_randomize_reset,
         use_position_mixture=train_use_position_mixture,
+        use_spacing_sampling=True,
     )
     train_cfg = build_rsl_rl_cfg(cfg, run_id=run_id)
     history_path = os.path.join(output_dir, "training_history.json")
@@ -409,6 +410,8 @@ def main() -> None:
         "config_path": args.config,
         "train_randomize_reset": train_randomize_reset,
         "train_use_position_mixture": train_use_position_mixture,
+        "train_use_spacing_sampling": bool(getattr(env, "use_spacing_sampling", False)),
+        "hurdle_target_switch": str(getattr(env, "hurdle_target_switch", "clean_confirm")),
         "train_init_at_random_ep_len": train_init_at_random_ep_len,
         "train_best_warmup_iters": train_best_warmup_iters,
         "num_obs": env.num_obs,

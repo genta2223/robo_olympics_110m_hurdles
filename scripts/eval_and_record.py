@@ -180,6 +180,7 @@ def _record_single_episode_video(
         add_camera=True,
         auto_reset=False,
         randomize_reset=randomize_reset,
+        use_spacing_sampling=False,
     )
     vid_runner = OnPolicyRunner(vid_env, copy.deepcopy(train_cfg), log_dir=None, device=device)
     vid_runner.load(ckpt_path)
@@ -294,6 +295,7 @@ def main() -> None:
         add_camera=False,
         auto_reset=False,
         randomize_reset=randomize_reset,
+        use_spacing_sampling=False,
     )
 
     train_cfg = build_rsl_rl_cfg(cfg, run_id=args.run_id)

@@ -253,6 +253,12 @@ def collect_run_artifacts(
     if m0r_hit:
         found["m0r_summary.json"] = m0r_hit
 
+    # Optional V7-D0/D1 diagnostic JSON
+    v7_fname = "diagnose_v7_d0_d1_summary.json"
+    v7_hit = _find_first([(run_subdir, v7_fname), (inbox_dir, v7_fname), (repo_audit_dir, v7_fname)])
+    if v7_hit:
+        found["v7_d0_d1_summary.json"] = v7_hit
+
     return found
 
 
@@ -290,6 +296,7 @@ def update_main_json_logs(
         "summary.json": f"{run_id}_summary.json",
         "diagnose_summary.json": f"diagnose_{run_id}_summary.json",
         "m0r_summary.json": "diagnose_m0r_v6b2_vs_m1_summary.json",
+        "v7_d0_d1_summary.json": "diagnose_v7_d0_d1_summary.json",
     }
     for key, dest_fname in mapping.items():
         if key not in artifacts:

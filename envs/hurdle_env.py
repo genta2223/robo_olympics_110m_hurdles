@@ -150,6 +150,7 @@ class HurdleEnv:
         auto_reset: bool = True,
         randomize_reset: bool = False,
         use_position_mixture: bool = False,
+        use_spacing_sampling: bool = False,
     ) -> None:
         self.cfg = cfg
         self.auto_reset = auto_reset
@@ -157,6 +158,8 @@ class HurdleEnv:
         self.use_position_mixture = bool(use_position_mixture)
         self.position_sampling_cfg: Dict[str, Any] = dict(cfg.get("position_sampling", {}))
         env_cfg = cfg["env"]
+        self.spacing_sampling_cfg: Dict[str, Any] = dict(env_cfg.get("spacing_sampling", {}))
+        self.use_spacing_sampling = bool(use_spacing_sampling and self.spacing_sampling_cfg.get("enabled", False))
         track_cfg = cfg["track"]
         eval_cfg = cfg.get("eval", {})
 
@@ -172,6 +175,12 @@ class HurdleEnv:
         self.num_obs = int(obs_cfg.get("num_obs", 53))
         if self.num_obs not in (53, 68, 78):
             raise ValueError(f"Unsupported observations.num_obs={self.num_obs}; expected 53, 68, or 78.")
+        self.hurdle_target_switch = str(obs_cfg.get("hurdle_target_switch", "clean_confirm"))
+        if self.hurdle_target_switch not in ("clean_confirm", "geometric_pass"):
+            raise ValueError(
+                f"Unsupported observations.hurdle_target_switch={self.hurdle_target_switch!r}; "
+                "expected 'clean_confirm' or 'geometric_pass'."
+            )
         self.num_privileged_obs = None
 
         self.action_scale = float(env_cfg.get("action_scale", 0.25))
@@ -251,6 +260,11 @@ class HurdleEnv:
         self.num_hurdles = len(self.track.hurdle_entities)
         if self.num_hurdles > 1 and self.use_position_mixture and self.position_sampling_cfg:
             raise ValueError("Absolute-position mixture is single-hurdle only.")
+        if self.use_spacing_sampling:
+            if self.num_hurdles != 3:
+                raise ValueError("spacing_sampling requires num_hurdles == 3.")
+            if self.use_position_mixture:
+                raise ValueError("spacing_sampling cannot be combined with use_position_mixture.")
         self.hurdle_width_m = float(self.track.hurdle_width_m)
         self.finish_line_x = self.track.finish_line_x
 
@@ -1030,6 +1044,8 @@ class HurdleEnv:
                 torch.zeros(self.num_envs, device=self.device, dtype=torch.float32),
             )
         active_mask = (~self.hurdle_cleared) & (~self.hurdle_failed)  # (N, H)
+        if getattr(self, "hurdle_target_switch", "clean_confirm") == "geometric_pass" and self.num_hurdles > 1:
+            active_mask[:, :-1] &= ~self.hurdle_geometric_pass[:, :-1]
         has_active = active_mask.any(dim=1)
         first_idx = torch.argmax(active_mask.to(dtype=torch.long), dim=1)
         target_hx = self.hurdle_initial_x.gather(1, first_idx.unsqueeze(1)).squeeze(1)
@@ -1132,6 +1148,36 @@ class HurdleEnv:
 
         self.obs_buf = torch.cat(obs_parts, dim=-1)
 
+    def sample_multi3_positions(self, n_reset: int) -> torch.Tensor:
+        """Sample independent inter-hurdle spacings (d12, d23) for 3-hurdle layouts -> (n_reset, 3)."""
+        if self.num_hurdles != 3:
+            raise ValueError("spacing_sampling requires num_hurdles == 3.")
+        if getattr(self, "use_position_mixture", False):
+            raise ValueError("spacing_sampling cannot be combined with use_position_mixture.")
+        cfg = getattr(self, "spacing_sampling_cfg", {}) or {}
+        fixed_prob = float(cfg.get("fixed_layout_probability", 0.30))
+        x1_val = float(cfg.get("first_hurdle_x_m", 5.00))
+        nom_sp = float(cfg.get("nominal_spacing_m", 3.50))
+        d12_jitter = max(0.0, float(cfg.get("d12_jitter_m", 0.05)))
+        d23_jitter = max(0.0, float(cfg.get("d23_jitter_m", 0.05)))
+        min_sp = float(cfg.get("minimum_spacing_m", 3.30))
+
+        d12 = torch.clamp(
+            nom_sp + (torch.rand(n_reset, device=self.device) * 2.0 - 1.0) * d12_jitter,
+            min=min_sp,
+        )
+        d23 = torch.clamp(
+            nom_sp + (torch.rand(n_reset, device=self.device) * 2.0 - 1.0) * d23_jitter,
+            min=min_sp,
+        )
+        keep_fixed = torch.rand(n_reset, device=self.device) < fixed_prob
+        d12 = torch.where(keep_fixed, torch.full_like(d12, nom_sp), d12)
+        d23 = torch.where(keep_fixed, torch.full_like(d23, nom_sp), d23)
+        x1 = torch.full((n_reset,), x1_val, device=self.device, dtype=torch.float32)
+        x2 = x1 + d12
+        x3 = x2 + d23
+        return torch.stack([x1, x2, x3], dim=1)
+
     def reset_idx(self, envs_idx: torch.Tensor) -> None:
         if len(envs_idx) == 0:
             return
@@ -1176,9 +1222,15 @@ class HurdleEnv:
         ):
             raise ValueError("Absolute-position mixture is single-hurdle only.")
 
+        sampled_multi3_x: Optional[torch.Tensor] = None
+        if getattr(self, "use_spacing_sampling", False):
+            sampled_multi3_x = self.sample_multi3_positions(n_reset)
+
         for h_idx, entity in enumerate(self.track.hurdle_entities):
             hx_nom, hy, hz = self.track.hurdle_init_positions[h_idx]
-            if getattr(self, "use_position_mixture", False) and getattr(self, "position_sampling_cfg", None):
+            if sampled_multi3_x is not None:
+                hx_env = sampled_multi3_x[:, h_idx]
+            elif getattr(self, "use_position_mixture", False) and getattr(self, "position_sampling_cfg", None):
                 hx_env = self.sample_hurdle_positions(n_reset, hx_nom)
             elif self.hurdle_x_jitter_m > 0.0:
                 jitter = (torch.rand(n_reset, device=self.device) * 2.0 - 1.0) * self.hurdle_x_jitter_m
