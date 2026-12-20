@@ -1,0 +1,15 @@
+{
+  "parent_checkpoint": "model_3361.pt",
+  "src_obs_dim": 78,
+  "dst_obs_dim": 84,
+  "expanded_keys": [
+    "actor.0.weight:(512, 78)->(512, 84)",
+    "critic.0.weight:(512, 78)->(512, 84)"
+  ],
+  "max_abs_actor_diff_zero_pad": 0.0,
+  "max_abs_actor_diff_rand_pad": 0.0,
+  "max_abs_critic_diff_rand_pad": 0.0,
+  "actor_equivalent_1e_6": true,
+  "critic_equivalent_1e_6": true,
+  "optimizer_state_count": 0
+}
