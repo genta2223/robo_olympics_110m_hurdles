@@ -258,6 +258,16 @@ class HistoryOnPolicyRunner(OnPolicyRunner):
 
         it = int(locs.get("it", len(self.history)))
         cur_jitter = float(getattr(self.env, "hurdle_x_jitter_m", 0.0))
+        event_counts = self.env.consume_iter_event_counts() if hasattr(self.env, "consume_iter_event_counts") else {}
+        if self.session_iter_count <= 5 and event_counts:
+            print(
+                f"[events] iter={self.session_iter_count} | "
+                f"clean={event_counts.get('clean_per_hurdle')} | "
+                f"legacy={event_counts.get('legacy_per_hurdle')} | "
+                f"verified={event_counts.get('verified_per_hurdle')} | "
+                f"finish={event_counts.get('finish_bonus_count')} | "
+                f"saq_sum={event_counts.get('safe_airborne_quality_sum')}"
+            )
         entry = {
             "iteration": it,
             "session_iteration": self.session_iter_count,
@@ -268,6 +278,7 @@ class HistoryOnPolicyRunner(OnPolicyRunner):
             "action_noise_std": clamped_std,
             "value_loss": float(locs.get("mean_value_loss", 0.0)),
             "surrogate_loss": float(locs.get("mean_surrogate_loss", 0.0)),
+            "event_counts": event_counts,
         }
         self.history.append(entry)
 
@@ -289,6 +300,97 @@ class HistoryOnPolicyRunner(OnPolicyRunner):
         os.makedirs(os.path.dirname(self.history_path), exist_ok=True)
         with open(self.history_path, "w", encoding="utf-8") as f:
             json.dump(self.history, f, indent=2)
+
+
+@torch.no_grad()
+def run_physical_prefill(
+    env: Any,
+    runner: Any,
+    prefill_cfg: Dict[str, Any],
+    device: str,
+    output_dir: str | None = None,
+) -> Dict[str, Any]:
+    """Run frozen-policy physical prefill to disperse parallel envs across the track before iter 1.
+
+    Does NOT update actor/critic/optimizer/normalizer or write into PPO rollout storage,
+    and does NOT reset envs after prefill (only clears rolling episode stats & event counters).
+    """
+    steps = max(1, int(prefill_cfg.get("steps", 512)))
+    reset_seed = int(prefill_cfg.get("reset_seed", 22051))
+    deterministic = bool(prefill_cfg.get("deterministic_policy", True))
+
+    # Freeze modules in eval() mode during prefill so running stats/normalizers are not mutated
+    tracked_modules = []
+    for attr_owner, attr_name in [
+        (getattr(runner, "alg", None), "actor_critic"),
+        (runner, "obs_normalizer"),
+        (runner, "critic_obs_normalizer"),
+    ]:
+        mod = getattr(attr_owner, attr_name, None) if attr_owner is not None else None
+        if mod is not None and hasattr(mod, "training") and hasattr(mod, "eval"):
+            tracked_modules.append((mod, bool(mod.training)))
+            mod.eval()
+
+    try:
+        policy = runner.get_inference_policy(device=device)
+        gen = torch.Generator(device="cpu")
+        gen.manual_seed(reset_seed)
+        reset_at = torch.randint(0, steps, (env.num_envs,), generator=gen, dtype=torch.long)
+
+        for t in range(steps):
+            to_reset = torch.nonzero(reset_at == t, as_tuple=False).flatten()
+            if len(to_reset) > 0:
+                env.reset_idx(to_reset.to(device=env.device))
+                if hasattr(env, "_compute_observations"):
+                    env._compute_observations()
+            obs, _ = env.get_observations()
+            actions = policy(obs)
+            env.step(actions)
+    finally:
+        for mod, was_training in tracked_modules:
+            mod.train(was_training)
+
+    # Clear rolling stats and event counters WITHOUT resetting environment physical state
+    if hasattr(env, "clear_episode_stats"):
+        env.clear_episode_stats()
+
+    x = env.base_pos[:, 0].detach().cpu()
+    ep_len = env.episode_length_buf.to(dtype=torch.float32).detach().cpu()
+    h_xs = [float(p[0]) for p in getattr(env.track, "hurdle_init_positions", [])]
+    h1 = h_xs[0] if len(h_xs) >= 1 else 5.0
+    h2 = h_xs[1] if len(h_xs) >= 2 else 8.5
+    h3 = h_xs[2] if len(h_xs) >= 3 else 12.0
+
+    stats: Dict[str, Any] = {
+        "enabled": True,
+        "steps": steps,
+        "reset_seed": reset_seed,
+        "deterministic_policy": deterministic,
+        "num_envs": int(env.num_envs),
+        "zone_counts": {
+            "before_h1": int((x < h1).sum().item()),
+            "between_h1_h2": int(((x >= h1) & (x < h2)).sum().item()),
+            "between_h2_h3": int(((x >= h2) & (x < h3)).sum().item()),
+            "beyond_h3": int((x >= h3).sum().item()),
+        },
+        "base_x_min": round(float(x.min().item()), 4),
+        "base_x_mean": round(float(x.mean().item()), 4),
+        "base_x_std": round(float(x.std().item()), 4),
+        "base_x_max": round(float(x.max().item()), 4),
+        "episode_length_mean": round(float(ep_len.mean().item()), 2),
+    }
+    print(
+        f"[prefill] Completed {steps} physical steps (seed={reset_seed}) | "
+        f"zones={stats['zone_counts']} | "
+        f"x: min={stats['base_x_min']:.2f}, mean={stats['base_x_mean']:.2f}, "
+        f"std={stats['base_x_std']:.2f}, max={stats['base_x_max']:.2f}"
+    )
+    if output_dir:
+        os.makedirs(output_dir, exist_ok=True)
+        prefill_path = os.path.join(output_dir, "physical_prefill_stats.json")
+        with open(prefill_path, "w", encoding="utf-8") as f:
+            json.dump(stats, f, indent=2)
+    return stats
 
 
 def find_latest_checkpoint(run_dir: str) -> str | None:
@@ -352,6 +454,7 @@ def main() -> None:
     train_use_position_mixture = bool(train_section.get("use_position_mixture", False))
     train_init_at_random_ep_len = bool(train_section.get("init_at_random_ep_len", True))
     train_best_warmup_iters = int(train_section.get("best_warmup_iters", 10))
+    train_physical_prefill = dict(train_section.get("physical_prefill", {}))
 
     backend = gs.gpu if device.startswith("cuda") and torch.cuda.is_available() else gs.cpu
     gs.init(backend=backend, logging_level="warning")
@@ -403,6 +506,18 @@ def main() -> None:
             f"optimizer_lrs={applied_lrs})"
         )
 
+    prefill_stats = None
+    if train_physical_prefill.get("enabled", False):
+        prefill_stats = run_physical_prefill(
+            env=env,
+            runner=runner,
+            prefill_cfg=train_physical_prefill,
+            device=device,
+            output_dir=output_dir,
+        )
+        # Never overwrite physical prefill episode lengths with random dummy ep_len
+        train_init_at_random_ep_len = False
+
     run_meta = {
         "run_id": run_id,
         "stage": stage,
@@ -414,6 +529,7 @@ def main() -> None:
         "hurdle_target_switch": str(getattr(env, "hurdle_target_switch", "clean_confirm")),
         "train_init_at_random_ep_len": train_init_at_random_ep_len,
         "train_best_warmup_iters": train_best_warmup_iters,
+        "physical_prefill": prefill_stats,
         "num_obs": env.num_obs,
     }
     with open(os.path.join(output_dir, "run_metadata.json"), "w", encoding="utf-8") as f:

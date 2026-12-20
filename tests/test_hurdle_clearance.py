@@ -28,9 +28,9 @@ import torch  # noqa: E402
 import torch.nn as nn  # noqa: E402
 
 from envs.hurdle_env import HurdleEnv  # noqa: E402
-from envs.reward_functions import PHASE_RELAXED_REWARDS, compute_rewards  # noqa: E402
+from envs.reward_functions import EVENT_REWARD_NAMES, PHASE_RELAXED_REWARDS, compute_rewards  # noqa: E402
 from envs.track_builder import TrackArtifacts  # noqa: E402
-from scripts.train import expand_state_dict_obs_dim  # noqa: E402
+from scripts.train import expand_state_dict_obs_dim, run_physical_prefill  # noqa: E402
 
 
 class _MockScene:
@@ -229,6 +229,7 @@ def _build_hurdle_test_env(
         "jump_flight": 0.75,
         "airborne_bar_landing": 0.25,
         "verified_airborne_clearance": 0.25,
+        "safe_airborne_quality": 1.0,
         "foot_clearance": 4.0,
         "foot_worst_margin": 3.0,
         "landing_stability": 3.0,
@@ -315,6 +316,7 @@ def _build_hurdle_test_env(
     env.newly_flight = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_airborne_bar_landing = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_verified_airborne_clearance = torch.zeros(num_envs, dtype=torch.float32)
+    env.newly_safe_airborne_quality = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_foot_clearance_score = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_foot_worst_margin_score = torch.zeros(num_envs, dtype=torch.float32)
     env.step_foot_approach_score = torch.zeros(num_envs, dtype=torch.float32)
@@ -345,6 +347,11 @@ def _build_hurdle_test_env(
     env.completed_ep_rewards = deque(maxlen=64)
     env.completed_ep_lengths = deque(maxlen=64)
     env.completed_ep_clean_clears = deque(maxlen=64)
+    env.iter_clean_counts = torch.zeros(max(num_hurdles, 1), dtype=torch.long)
+    env.iter_legacy_counts = torch.zeros(max(num_hurdles, 1), dtype=torch.long)
+    env.iter_verified_counts = torch.zeros(max(num_hurdles, 1), dtype=torch.long)
+    env.iter_finish_count = torch.zeros(1, dtype=torch.long)
+    env.iter_safe_airborne_sum = torch.zeros(1, dtype=torch.float32)
     env.extras = {"observations": {}}
     return env
 
@@ -1203,6 +1210,137 @@ class TestHurdleClearance(unittest.TestCase):
         self.assertTrue(bool(env_air.hurdle_cross_recorded[0, 0].item()))
         self.assertAlmostEqual(float(env_air.hurdle_cross_min_z[0, 0].item()), 0.18, places=4)
         self.assertFalse(bool(env_air.hurdle_cross_support[0, 0].item()))
+
+    def test_33_safe_airborne_quality_nan_monotonic_unscaled_and_invariance(self) -> None:
+        """safe_airborne_quality is NaN-safe, monotonic in min_z/margin, 0 on contact/bypass, once/hurdle, unscaled by dt, and preserves Verified."""
+        self.assertIn("safe_airborne_quality", EVENT_REWARD_NAMES)
+
+        def _finalize_with_state(cross_rec: bool, cross_min_z: float, foot_margin: float, contacted: bool = False, bypassed: bool = False):
+            env = _build_hurdle_test_env(hurdle_positions=[5.0], hurdle_height_m=0.10)
+            env.hurdle_geometric_pass[0, 0] = True
+            env.hurdle_post_pass_stable_steps[0, 0] = env.post_pass_stable_steps_req - 1
+            env.hurdle_cross_recorded[0, 0] = cross_rec
+            env.hurdle_cross_min_z[0, 0] = cross_min_z
+            env.hurdle_foot_cross_clearance[0, 0, :] = foot_margin
+            env.hurdle_contacted[0, 0] = contacted
+            env.hurdle_bypassed[0, 0] = bypassed
+            env.base_pos[0, 0] = 5.35
+            env.foot_pos[0, :, 0] = 5.35
+            env.robot.pos[0] = torch.tensor([5.40, 0.0, 0.35])
+            env.robot.vel[0] = torch.tensor([1.4, 0.0, 0.0])
+            _set_feet(env, [(5.50, 0.12, 0.02), (5.50, -0.12, 0.02), (5.30, 0.12, 0.02), (5.30, -0.12, 0.02)])
+            env.step(torch.zeros((1, 12)))
+            _, terms = compute_rewards(env, {"safe_airborne_quality": 1.0})
+            val1 = float(terms["safe_airborne_quality"][0].item())
+            ver_flag = bool(env.hurdle_verified_rewarded[0, 0].item())
+            # Step again: must NOT fire a second time
+            env.robot.pos[0, 0] += 0.03
+            env.step(torch.zeros((1, 12)))
+            _, terms2 = compute_rewards(env, {"safe_airborne_quality": 1.0})
+            val2 = float(terms2["safe_airborne_quality"][0].item())
+            return val1, val2, ver_flag
+
+        # 1. NaN resistance (unrecorded / NaN min_z -> strictly 0.0, finite)
+        v_nan, _, ver_nan = _finalize_with_state(False, float("nan"), 0.04)
+        self.assertEqual(v_nan, 0.0)
+        self.assertFalse(ver_nan)
+
+        # 2. Monotonicity in min_z and foot_margin + once-per-hurdle + unscaled by dt
+        v_low_z, v_second, ver_low = _finalize_with_state(True, 0.020, 0.030)
+        v_high_z, _, _ = _finalize_with_state(True, 0.055, 0.030)
+        v_high_m, _, _ = _finalize_with_state(True, 0.055, 0.060)
+        self.assertGreater(v_high_z, v_low_z)
+        self.assertGreater(v_high_m, v_high_z)
+        self.assertGreater(v_high_m, 0.8)  # unscaled by dt (dt=0.02 would shrink to ~0.018)
+        self.assertEqual(v_second, 0.0)
+        self.assertFalse(ver_low)  # Verified remains False (untouched by safe_airborne_quality)
+
+        # 3. Zero on contact or bypass
+        v_cnt, _, _ = _finalize_with_state(True, 0.060, 0.050, contacted=True)
+        v_byp, _, _ = _finalize_with_state(True, 0.060, 0.050, bypassed=True)
+        self.assertEqual(v_cnt, 0.0)
+        self.assertEqual(v_byp, 0.0)
+
+    def test_34_physical_prefill_frozen_weights_state_preserved_and_stats_cleared(self) -> None:
+        """run_physical_prefill freezes actor weights, disperses env states without post-reset, and clears stats."""
+        env = _build_hurdle_test_env(hurdle_positions=[5.0, 8.5, 12.0], hurdle_height_m=0.10, num_envs=8, num_obs=78)
+        env.auto_reset = True
+
+        # Make mock step advance robot.pos[:, 0] by +0.03m per step so prefill disperses x across envs
+        orig_step = env.step
+
+        def _advancing_step(actions):
+            env.robot.pos[:, 0] += 0.03
+            return orig_step(actions)
+
+        env.step = _advancing_step  # type: ignore[method-assign]
+
+        actor = nn.Linear(78, 12)
+        before_w = actor.weight.detach().clone()
+
+        class _MockAlg:
+            def __init__(self, mod):
+                self.actor_critic = mod
+
+        class _MockRunner:
+            def __init__(self, mod):
+                self.alg = _MockAlg(mod)
+
+            def get_inference_policy(self, device="cpu"):
+                return lambda obs: self.alg.actor_critic(obs)
+
+        runner = _MockRunner(actor)
+        env.completed_ep_rewards.append(12.3)
+        env.iter_clean_counts[0] = 5
+
+        stats = run_physical_prefill(
+            env=env,
+            runner=runner,
+            prefill_cfg={"enabled": True, "steps": 64, "reset_seed": 22051, "deterministic_policy": True},
+            device="cpu",
+            output_dir=None,
+        )
+        # Actor weights strictly unchanged
+        self.assertTrue(torch.equal(before_w, actor.weight.detach()))
+        # Rolling stats & event counters cleared
+        self.assertEqual(len(env.completed_ep_rewards), 0)
+        self.assertEqual(int(env.iter_clean_counts.sum().item()), 0)
+        # Physical states preserved (NOT all reset to start_x) and dispersed
+        self.assertGreater(stats["base_x_std"], 0.05)
+        self.assertGreater(stats["episode_length_mean"], 1.0)
+
+    def test_35_a5c_a5q_yaml_exact_diff_and_orientation_flat(self) -> None:
+        """A5-C and A5-Q preserve orientation_flat=-1.0 and differ ONLY in stage & safe_airborne_quality."""
+        import copy
+        import yaml
+
+        with open(os.path.join(REPO_ROOT, "configs/stage2c_v7a3c_control_0100.yaml"), encoding="utf-8") as f:
+            base = yaml.safe_load(f)
+        with open(os.path.join(REPO_ROOT, "configs/stage2c_v7a5c_prefill_control_0100.yaml"), encoding="utf-8") as f:
+            a5c = yaml.safe_load(f)
+        with open(os.path.join(REPO_ROOT, "configs/stage2c_v7a5q_safe_airborne_0100.yaml"), encoding="utf-8") as f:
+            a5q = yaml.safe_load(f)
+
+        self.assertEqual(a5c["reward_weights"]["orientation_flat"], -1.0)
+        self.assertEqual(a5q["reward_weights"]["orientation_flat"], -1.0)
+        self.assertEqual(a5c["reward_weights"]["jump_clearance_bonus"], 3.0)
+        self.assertEqual(a5c["reward_weights"]["verified_airborne_clearance"], 0.25)
+
+        exp_c = copy.deepcopy(base)
+        exp_c["stage"] = "stage2c_v7a5c_prefill_control_0100"
+        exp_c["train"]["physical_prefill"] = {
+            "enabled": True,
+            "steps": 512,
+            "reset_seed": 22051,
+            "deterministic_policy": True,
+        }
+        exp_c["reward_weights"]["safe_airborne_quality"] = 0.0
+        self.assertEqual(exp_c, a5c)
+
+        exp_q = copy.deepcopy(a5c)
+        exp_q["stage"] = "stage2c_v7a5q_safe_airborne_0100"
+        exp_q["reward_weights"]["safe_airborne_quality"] = 1.0
+        self.assertEqual(exp_q, a5q)
 
 
 if __name__ == "__main__":

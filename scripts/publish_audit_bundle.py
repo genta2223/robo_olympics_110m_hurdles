@@ -282,6 +282,17 @@ def collect_run_artifacts(
     if a4_lay_hit:
         found["v7a4_layouts_19200.json"] = a4_lay_hit
 
+    # Optional V7-A5 comparison & 12-layout diagnostic JSONs
+    a5_cmp_fname = "diagnose_v7a5_comparison.json"
+    a5_cmp_hit = _find_first([(run_subdir, a5_cmp_fname), (inbox_dir, a5_cmp_fname), (repo_audit_dir, a5_cmp_fname)])
+    if a5_cmp_hit:
+        found["v7a5_comparison.json"] = a5_cmp_hit
+
+    a5_lay_fname = "diagnose_v7a5_layouts_19200.json"
+    a5_lay_hit = _find_first([(run_subdir, a5_lay_fname), (inbox_dir, a5_lay_fname), (repo_audit_dir, a5_lay_fname)])
+    if a5_lay_hit:
+        found["v7a5_layouts_19200.json"] = a5_lay_hit
+
     return found
 
 
@@ -324,6 +335,8 @@ def update_main_json_logs(
         "v7a2_layouts_19200.json": "diagnose_v7a2_layouts_19200.json",
         "v7a4_comparison_21100.json": "diagnose_v7a4_comparison_21100.json",
         "v7a4_layouts_19200.json": "diagnose_v7a4_layouts_19200.json",
+        "v7a5_comparison.json": "diagnose_v7a5_comparison.json",
+        "v7a5_layouts_19200.json": "diagnose_v7a5_layouts_19200.json",
     }
     for key, dest_fname in mapping.items():
         if key not in artifacts:

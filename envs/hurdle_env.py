@@ -471,6 +471,7 @@ class HurdleEnv:
         self.newly_flight = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.newly_airborne_bar_landing = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.newly_verified_airborne_clearance = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
+        self.newly_safe_airborne_quality = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.newly_foot_clearance_score = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.newly_foot_worst_margin_score = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.step_foot_approach_score = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
@@ -509,6 +510,13 @@ class HurdleEnv:
         self.completed_ep_rewards: Deque[float] = deque(maxlen=4096)
         self.completed_ep_lengths: Deque[float] = deque(maxlen=4096)
         self.completed_ep_clean_clears: Deque[float] = deque(maxlen=4096)
+
+        # Per-iteration GPU event counters (zero per-step CPU sync; consumed once per PPO iter)
+        self.iter_clean_counts = torch.zeros(max(self.num_hurdles, 1), device=self.device, dtype=torch.long)
+        self.iter_legacy_counts = torch.zeros(max(self.num_hurdles, 1), device=self.device, dtype=torch.long)
+        self.iter_verified_counts = torch.zeros(max(self.num_hurdles, 1), device=self.device, dtype=torch.long)
+        self.iter_finish_count = torch.zeros(1, device=self.device, dtype=torch.long)
+        self.iter_safe_airborne_sum = torch.zeros(1, device=self.device, dtype=torch.float32)
         self.extras: Dict[str, Any] = {"observations": {}}
 
         self.reset()
@@ -632,6 +640,7 @@ class HurdleEnv:
         self.newly_flight.zero_()
         self.newly_airborne_bar_landing.zero_()
         self.newly_verified_airborne_clearance.zero_()
+        self.newly_safe_airborne_quality.zero_()
         self.newly_foot_clearance_score.zero_()
         self.newly_foot_worst_margin_score.zero_()
         self.step_foot_approach_score.zero_()
@@ -1034,6 +1043,38 @@ class HurdleEnv:
             self.hurdle_verified_rewarded[:, h_idx] |= verified_now
             self.newly_verified_airborne_clearance += verified_now.to(dtype=torch.float32)
 
+            # Continuous NaN-safe airborne quality reward on newly_cleared (does NOT alter Clean/Verified)
+            z_raw = self.hurdle_cross_min_z[:, h_idx]
+            foot_raw = self.hurdle_foot_cross_clearance[:, h_idx]
+            valid_saq = (
+                self.hurdle_cross_recorded[:, h_idx]
+                & torch.isfinite(z_raw)
+                & torch.isfinite(foot_raw).all(dim=1)
+                & (foot_raw > -0.5).all(dim=1)
+            )
+            z_safe = torch.nan_to_num(z_raw, nan=-1.0, posinf=-1.0, neginf=-1.0)
+            foot_safe = torch.nan_to_num(foot_raw, nan=-1.0, posinf=-1.0, neginf=-1.0)
+            min_margin = foot_safe.amin(dim=1)
+            q_air = torch.sigmoid((z_safe - self.foot_contact_height_thresh) / 0.008)
+            q_foot = torch.sigmoid((min_margin - 0.025) / 0.012)
+            quality = q_air * (0.5 + 0.5 * q_foot)
+            trigger_saq = (
+                newly_cleared
+                & valid_saq
+                & (~self.hurdle_contacted[:, h_idx])
+                & (~self.hurdle_failed[:, h_idx])
+                & (~self.hurdle_bypassed[:, h_idx])
+            )
+            saq_val = torch.where(trigger_saq, quality, torch.zeros_like(quality))
+            self.newly_safe_airborne_quality += saq_val
+
+            # Accumulate per-hurdle event counts on GPU (before reset_idx)
+            if hasattr(self, "iter_clean_counts"):
+                self.iter_clean_counts[h_idx] += newly_cleared.long().sum()
+                self.iter_legacy_counts[h_idx] += newly_jump_cleared.long().sum()
+                self.iter_verified_counts[h_idx] += verified_now.long().sum()
+                self.iter_safe_airborne_sum += saq_val.sum()
+
             # 6. Phase-based penalty relaxation (uses shaping_active so contact step doesn't snap penalties back)
             in_jump_phase = shaping_active & (
                 ((dx_to_hurdle >= -0.45) & (dx_to_hurdle <= 0.85)) | self.hurdle_geometric_pass[:, h_idx]
@@ -1352,6 +1393,7 @@ class HurdleEnv:
         self.newly_flight[envs_idx] = 0.0
         self.newly_airborne_bar_landing[envs_idx] = 0.0
         self.newly_verified_airborne_clearance[envs_idx] = 0.0
+        self.newly_safe_airborne_quality[envs_idx] = 0.0
         self.newly_foot_clearance_score[envs_idx] = 0.0
         self.newly_foot_worst_margin_score[envs_idx] = 0.0
         self.step_foot_approach_score[envs_idx] = 0.0
@@ -1468,6 +1510,8 @@ class HurdleEnv:
             & (~self.invalid_finish_buf)
         )
         self.newly_finished[:] = newly_finished
+        if hasattr(self, "iter_finish_count"):
+            self.iter_finish_count += newly_finished.long().sum()
         self.finished_buf[:] = finished_buf
         self.fell_buf[:] = self.physical_fall_buf | self.out_of_lane_buf
         self.time_out_buf[:] = time_out
@@ -1499,6 +1543,41 @@ class HurdleEnv:
 
         self._compute_observations()
         return self.obs_buf, self.rew_buf, dones, self.extras
+
+    def clear_episode_stats(self) -> None:
+        """Clear rolling episode buffers and per-iter event counters (used after physical prefill)."""
+        self.completed_ep_rewards.clear()
+        self.completed_ep_lengths.clear()
+        self.completed_ep_clean_clears.clear()
+        if hasattr(self, "iter_clean_counts"):
+            self.iter_clean_counts.zero_()
+            self.iter_legacy_counts.zero_()
+            self.iter_verified_counts.zero_()
+            self.iter_finish_count.zero_()
+            self.iter_safe_airborne_sum.zero_()
+
+    def consume_iter_event_counts(self) -> Dict[str, Any]:
+        """Return and reset per-iteration event firing counts for Gate A5-0 / P22-03 logging."""
+        if not hasattr(self, "iter_clean_counts"):
+            return {}
+        n_h = self.num_hurdles
+        clean_list = [int(x) for x in self.iter_clean_counts[:n_h].detach().cpu().tolist()] if n_h > 0 else []
+        legacy_list = [int(x) for x in self.iter_legacy_counts[:n_h].detach().cpu().tolist()] if n_h > 0 else []
+        ver_list = [int(x) for x in self.iter_verified_counts[:n_h].detach().cpu().tolist()] if n_h > 0 else []
+        fin_cnt = int(self.iter_finish_count.item())
+        saq_sum = round(float(self.iter_safe_airborne_sum.item()), 4)
+        self.iter_clean_counts.zero_()
+        self.iter_legacy_counts.zero_()
+        self.iter_verified_counts.zero_()
+        self.iter_finish_count.zero_()
+        self.iter_safe_airborne_sum.zero_()
+        return {
+            "clean_per_hurdle": clean_list,
+            "legacy_per_hurdle": legacy_list,
+            "verified_per_hurdle": ver_list,
+            "finish_bonus_count": fin_cnt,
+            "safe_airborne_quality_sum": saq_sum,
+        }
 
     def get_episode_stats(self) -> Dict[str, float]:
         """Return recent completed-episode mean reward, length, and clean clear rate."""
