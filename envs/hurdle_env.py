@@ -249,6 +249,8 @@ class HurdleEnv:
         # Build tartan track, lane markings, and dynamic L-shaped hurdles
         self.track: TrackArtifacts = build_track(self.scene, track_cfg)
         self.num_hurdles = len(self.track.hurdle_entities)
+        if self.num_hurdles > 1 and self.use_position_mixture and self.position_sampling_cfg:
+            raise ValueError("Absolute-position mixture is single-hurdle only.")
         self.hurdle_width_m = float(self.track.hurdle_width_m)
         self.finish_line_x = self.track.finish_line_x
 
@@ -1166,6 +1168,13 @@ class HurdleEnv:
 
         self.robot.set_pos(reset_pos, zero_velocity=True, envs_idx=envs_idx)
         self.robot.set_quat(reset_quat, zero_velocity=True, envs_idx=envs_idx)
+
+        if (
+            self.num_hurdles > 1
+            and getattr(self, "use_position_mixture", False)
+            and getattr(self, "position_sampling_cfg", None)
+        ):
+            raise ValueError("Absolute-position mixture is single-hurdle only.")
 
         for h_idx, entity in enumerate(self.track.hurdle_entities):
             hx_nom, hy, hz = self.track.hurdle_init_positions[h_idx]

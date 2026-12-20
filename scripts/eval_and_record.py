@@ -251,8 +251,12 @@ def main() -> None:
 
     steady_start_step = int(round(2.0 / eval_env.dt))
     dev = eval_env.device
+    num_hurdles = int(eval_env.num_hurdles)
 
     goal_success_count = 0
+    all_clean_finish_count = 0
+    all_verified_finish_count = 0
+    any_bypass_episode_count = 0
     physical_fall_count = 0
     out_of_lane_count = 0
     hurdle_fail_count = 0
@@ -317,7 +321,11 @@ def main() -> None:
         snap_invalid_finish = torch.zeros(batch_envs, device=dev, dtype=torch.bool)
         snap_stalled = torch.zeros(batch_envs, device=dev, dtype=torch.bool)
         snap_x = torch.zeros(batch_envs, device=dev, dtype=torch.float32)
-        snap_hurdle_x = torch.zeros(batch_envs, device=dev, dtype=torch.float32)
+        snap_has_failed_hurdle = torch.zeros(batch_envs, device=dev, dtype=torch.bool)
+        snap_failed_hurdle_x = torch.zeros(batch_envs, device=dev, dtype=torch.float32)
+        snap_all_clean_finish = torch.zeros(batch_envs, device=dev, dtype=torch.bool)
+        snap_all_verified_finish = torch.zeros(batch_envs, device=dev, dtype=torch.bool)
+        snap_any_bypass_ep = torch.zeros(batch_envs, device=dev, dtype=torch.bool)
         snap_y = torch.zeros(batch_envs, device=dev, dtype=torch.float32)
         snap_z = torch.zeros(batch_envs, device=dev, dtype=torch.float32)
         snap_roll = torch.zeros(batch_envs, device=dev, dtype=torch.float32)
@@ -373,7 +381,21 @@ def main() -> None:
                         h_legacy = eval_env.hurdle_jump_cleared
                         h_phys = eval_env.hurdle_physical_jump_landed
                         h_ver = eval_env.hurdle_verified_rewarded
-                        snap_hurdle_x = torch.where(just_done, eval_env.hurdle_initial_x[:, 0], snap_hurdle_x)
+                        failed_mask = eval_env.hurdle_failed
+                        has_failed_h = failed_mask.any(dim=1)
+                        first_failed_idx = failed_mask.to(dtype=torch.long).argmax(dim=1)
+                        failed_hx = eval_env.hurdle_initial_x.gather(1, first_failed_idx.unsqueeze(1)).squeeze(1)
+                        snap_has_failed_hurdle = torch.where(just_done, has_failed_h, snap_has_failed_hurdle)
+                        snap_failed_hurdle_x = torch.where(just_done, failed_hx, snap_failed_hurdle_x)
+                        snap_all_clean_finish = torch.where(
+                            just_done, eval_env.finished_buf & h_clean.all(dim=1), snap_all_clean_finish
+                        )
+                        snap_all_verified_finish = torch.where(
+                            just_done, eval_env.finished_buf & h_ver.all(dim=1), snap_all_verified_finish
+                        )
+                        snap_any_bypass_ep = torch.where(
+                            just_done, eval_env.hurdle_bypassed.any(dim=1), snap_any_bypass_ep
+                        )
                         snap_geom = torch.where(just_done, eval_env.hurdle_geometric_pass.sum(dim=1), snap_geom)
                         snap_cleared = torch.where(just_done, h_clean.sum(dim=1), snap_cleared)
                         snap_jump_cleared = torch.where(just_done, h_legacy.sum(dim=1), snap_jump_cleared)
@@ -417,6 +439,14 @@ def main() -> None:
             invalid_fin = bool(snap_invalid_finish[i].item())
             stalled = bool(snap_stalled[i].item())
 
+            if eval_env.num_hurdles > 0:
+                if bool(snap_all_clean_finish[i].item()):
+                    all_clean_finish_count += 1
+                if bool(snap_all_verified_finish[i].item()):
+                    all_verified_finish_count += 1
+                if bool(snap_any_bypass_ep[i].item()):
+                    any_bypass_episode_count += 1
+
             if finished:
                 goal_success_count += 1
                 finish_times.append(term_time_sec)
@@ -456,8 +486,8 @@ def main() -> None:
                     timeout_count += 1
 
                 rel_fail_x = (
-                    round(float(snap_x[i].item() - snap_hurdle_x[i].item()), 3)
-                    if eval_env.num_hurdles > 0
+                    round(float(snap_x[i].item() - snap_failed_hurdle_x[i].item()), 3)
+                    if (eval_env.num_hurdles > 0 and bool(snap_has_failed_hurdle[i].item()))
                     else None
                 )
                 failure_episodes.append(
@@ -529,6 +559,9 @@ def main() -> None:
     metrics = {
         "completion_rate": goal_success_rate,
         "goal_success_rate": goal_success_rate,
+        "all_clean_finish_rate": round(all_clean_finish_count / denom, 4) if num_hurdles > 0 else None,
+        "all_verified_finish_rate": round(all_verified_finish_count / denom, 4) if num_hurdles > 0 else None,
+        "any_bypass_episode_rate": round(any_bypass_episode_count / denom, 4) if num_hurdles > 0 else None,
         "physical_fall_rate": physical_fall_rate,
         "out_of_lane_rate": out_of_lane_rate,
         "hurdle_fail_rate": hurdle_fail_rate,

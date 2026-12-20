@@ -350,6 +350,7 @@ def main() -> None:
     train_section = cfg.get("train", {})
     train_randomize_reset = bool(train_section.get("randomize_reset", False))
     train_use_position_mixture = bool(train_section.get("use_position_mixture", False))
+    train_init_at_random_ep_len = bool(train_section.get("init_at_random_ep_len", True))
 
     backend = gs.gpu if device.startswith("cuda") and torch.cuda.is_available() else gs.cpu
     gs.init(backend=backend, logging_level="warning")
@@ -407,6 +408,7 @@ def main() -> None:
         "config_path": args.config,
         "train_randomize_reset": train_randomize_reset,
         "train_use_position_mixture": train_use_position_mixture,
+        "train_init_at_random_ep_len": train_init_at_random_ep_len,
         "num_obs": env.num_obs,
     }
     with open(os.path.join(output_dir, "run_metadata.json"), "w", encoding="utf-8") as f:
@@ -416,9 +418,10 @@ def main() -> None:
     print(
         f"[train] Starting run_id={run_id} | stage={stage} | envs={env.num_envs} | obs={env.num_obs} | "
         f"iters={max_iters} | randomize_reset={train_randomize_reset} | "
-        f"use_position_mixture={train_use_position_mixture} | dir={output_dir}"
+        f"use_position_mixture={train_use_position_mixture} | "
+        f"init_at_random_ep_len={train_init_at_random_ep_len} | dir={output_dir}"
     )
-    runner.learn(num_learning_iterations=max_iters, init_at_random_ep_len=True)
+    runner.learn(num_learning_iterations=max_iters, init_at_random_ep_len=train_init_at_random_ep_len)
     runner.save_history()
 
     final_iter = int(getattr(runner, "current_learning_iteration", max_iters))

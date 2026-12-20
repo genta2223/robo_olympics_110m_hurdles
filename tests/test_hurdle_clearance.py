@@ -1061,6 +1061,20 @@ class TestHurdleClearance(unittest.TestCase):
         self.assertFalse(bool(env.hurdle_verified_rewarded.any().item()))
         self.assertFalse(bool(env.phys_cycle_active.any().item()))
 
+    def test_29_multi_hurdle_position_mixture_raises_value_error(self) -> None:
+        """num_hurdles > 1 with use_position_mixture=True must raise ValueError to protect multi-hurdle layout."""
+        env = _build_hurdle_test_env(hurdle_positions=[5.0, 8.5, 12.0], hurdle_height_m=0.10)
+        env.use_position_mixture = True
+        env.position_sampling_cfg = {
+            "uniform_probability": 0.16,
+            "nominal_probability": 0.20,
+            "uniform_range_m": [4.70, 5.30],
+            "nominal_x_m": 5.00,
+            "weak_bands": [{"name": "narrow_core", "probability": 0.64, "x_min_m": 4.85, "x_max_m": 5.15}],
+        }
+        with self.assertRaisesRegex(ValueError, "Absolute-position mixture is single-hurdle only."):
+            env.reset_idx(torch.tensor([0], dtype=torch.long))
+
 
 if __name__ == "__main__":
     unittest.main()
