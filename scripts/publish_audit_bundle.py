@@ -293,6 +293,11 @@ def collect_run_artifacts(
     if a5_lay_hit:
         found["v7a5_layouts_19200.json"] = a5_lay_hit
 
+    a5_pe_fname = "stage2c_v7a5_prefill_and_events.json"
+    a5_pe_hit = _find_first([(run_subdir, a5_pe_fname), (inbox_dir, a5_pe_fname), (repo_audit_dir, a5_pe_fname)])
+    if a5_pe_hit:
+        found["v7a5_prefill_and_events.json"] = a5_pe_hit
+
     return found
 
 
@@ -337,6 +342,7 @@ def update_main_json_logs(
         "v7a4_layouts_19200.json": "diagnose_v7a4_layouts_19200.json",
         "v7a5_comparison.json": "diagnose_v7a5_comparison.json",
         "v7a5_layouts_19200.json": "diagnose_v7a5_layouts_19200.json",
+        "v7a5_prefill_and_events.json": "stage2c_v7a5_prefill_and_events.json",
     }
     for key, dest_fname in mapping.items():
         if key not in artifacts:
