@@ -1,0 +1,31 @@
+{
+  "run_id": "playground_multi_3hurdles_10cm",
+  "stage": "playground_zero_shot_stress_test",
+  "checkpoint_used": "model_3238.pt",
+  "checkpoint_path": "/content/drive/MyDrive/PAI2_Hurdles/runs/stage2b_v6b2_verified_0100_20261220_073615/model_3238.pt",
+  "eval_episodes": 20,
+  "evaluation_distribution": {
+    "hurdle_positions": [5.0, 8.5, 12.0],
+    "hurdle_height_m": 0.1,
+    "hurdle_x_jitter_m": 0.0,
+    "num_episodes": 20
+  },
+  "metrics": {
+    "completion_rate": 0.6,
+    "goal_success_rate": 0.6,
+    "clean_clear_rate": 0.7833,
+    "jump_clear_rate": 0.7667,
+    "legacy_jump_clear_rate": 0.7667,
+    "physical_jump_landed_rate": 0.2167,
+    "verified_airborne_clear_rate": 0.1833,
+    "verified_given_clean": 0.234,
+    "hurdle_contact_rate": 0.0667,
+    "hurdle_knockdown_rate": 0.0,
+    "hurdle_bypass_rate": 0.05,
+    "physical_fall_rate": 0.05,
+    "finish_time_sec": 10.445,
+    "steady_state_velocity_mps": 1.625,
+    "mean_abs_lateral_error_m": 0.1581,
+    "max_base_height_m": 0.4383
+  }
+}
