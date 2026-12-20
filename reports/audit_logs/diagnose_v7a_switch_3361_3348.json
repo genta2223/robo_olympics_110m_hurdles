@@ -1,0 +1,2355 @@
+{
+  "diagnostic": "V7_D0_D1_multi3_comparison_and_switch_ablation",
+  "config": "configs/stage2c_v7a_spacing_0100.yaml",
+  "paired_seed": 17100,
+  "num_trials_per_condition": 100,
+  "max_steps": 750,
+  "checkpoints": {
+    "v6b2": "model_3238.pt",
+    "m1": "model_3262.pt",
+    "m1r": "model_3361.pt",
+    "m1r_best": "model_best.pt"
+  },
+  "layouts": [
+    {
+      "id": "G05",
+      "hurdle_positions": [
+        5.0,
+        8.5,
+        12.0
+      ]
+    },
+    {
+      "id": "G06",
+      "hurdle_positions": [
+        5.0,
+        8.5,
+        12.1
+      ]
+    },
+    {
+      "id": "G08",
+      "hurdle_positions": [
+        5.0,
+        8.6,
+        12.1
+      ]
+    },
+    {
+      "id": "G09",
+      "hurdle_positions": [
+        5.0,
+        8.6,
+        12.2
+      ]
+    }
+  ],
+  "V7_D0": {
+    "G05": {
+      "v6b2": {
+        "num_trials": 100,
+        "hurdle_positions": [
+          5.0,
+          8.5,
+          12.0
+        ],
+        "goal_success_rate": 0.63,
+        "all_clean_finish_rate": 0.63,
+        "all_verified_finish_rate": 0.01,
+        "any_bypass_episode_rate": 0.09,
+        "physical_fall_rate": 0.0,
+        "out_of_lane_rate": 0.0,
+        "hurdle_fail_rate": 0.37,
+        "clean_clear_rate": 0.83,
+        "legacy_jump_clear_rate": 0.8033,
+        "physical_jump_landed_rate": 0.3167,
+        "verified_airborne_clear_rate": 0.29,
+        "verified_given_clean": 0.3494,
+        "hurdle_contact_rate": 0.09,
+        "hurdle_knockdown_rate": 0.0067,
+        "hurdle_bypass_rate": 0.03,
+        "per_hurdle_metrics": [
+          {
+            "hurdle_index": 1,
+            "position_x_m": 5.0,
+            "reached_count": 100,
+            "clean_count": 100,
+            "verified_count": 4,
+            "contact_count": 0,
+            "bypass_count": 0,
+            "clean_given_reached": 1.0,
+            "verified_given_reached": 0.04,
+            "verified_given_clean": 0.04
+          },
+          {
+            "hurdle_index": 2,
+            "position_x_m": 8.5,
+            "reached_count": 100,
+            "clean_count": 86,
+            "verified_count": 40,
+            "contact_count": 10,
+            "bypass_count": 3,
+            "clean_given_reached": 0.86,
+            "verified_given_reached": 0.4,
+            "verified_given_clean": 0.4651
+          },
+          {
+            "hurdle_index": 3,
+            "position_x_m": 12.0,
+            "reached_count": 86,
+            "clean_count": 63,
+            "verified_count": 43,
+            "contact_count": 17,
+            "bypass_count": 6,
+            "clean_given_reached": 0.7326,
+            "verified_given_reached": 0.5,
+            "verified_given_clean": 0.6825
+          }
+        ],
+        "verified_pattern_counts": {
+          "000": 36,
+          "001": 21,
+          "010": 19,
+          "011": 20,
+          "100": 2,
+          "101": 1,
+          "110": 0,
+          "111": 1
+        }
+      },
+      "m1": {
+        "num_trials": 100,
+        "hurdle_positions": [
+          5.0,
+          8.5,
+          12.0
+        ],
+        "goal_success_rate": 0.19,
+        "all_clean_finish_rate": 0.19,
+        "all_verified_finish_rate": 0.02,
+        "any_bypass_episode_rate": 0.01,
+        "physical_fall_rate": 0.01,
+        "out_of_lane_rate": 0.0,
+        "hurdle_fail_rate": 0.8,
+        "clean_clear_rate": 0.57,
+        "legacy_jump_clear_rate": 0.57,
+        "physical_jump_landed_rate": 0.4033,
+        "verified_airborne_clear_rate": 0.32,
+        "verified_given_clean": 0.5614,
+        "hurdle_contact_rate": 0.2567,
+        "hurdle_knockdown_rate": 0.0267,
+        "hurdle_bypass_rate": 0.0033,
+        "per_hurdle_metrics": [
+          {
+            "hurdle_index": 1,
+            "position_x_m": 5.0,
+            "reached_count": 100,
+            "clean_count": 96,
+            "verified_count": 39,
+            "contact_count": 3,
+            "bypass_count": 0,
+            "clean_given_reached": 0.96,
+            "verified_given_reached": 0.39,
+            "verified_given_clean": 0.4062
+          },
+          {
+            "hurdle_index": 2,
+            "position_x_m": 8.5,
+            "reached_count": 95,
+            "clean_count": 56,
+            "verified_count": 45,
+            "contact_count": 38,
+            "bypass_count": 0,
+            "clean_given_reached": 0.5895,
+            "verified_given_reached": 0.4737,
+            "verified_given_clean": 0.8036
+          },
+          {
+            "hurdle_index": 3,
+            "position_x_m": 12.0,
+            "reached_count": 56,
+            "clean_count": 19,
+            "verified_count": 12,
+            "contact_count": 36,
+            "bypass_count": 1,
+            "clean_given_reached": 0.3393,
+            "verified_given_reached": 0.2143,
+            "verified_given_clean": 0.6316
+          }
+        ],
+        "verified_pattern_counts": {
+          "000": 28,
+          "001": 4,
+          "010": 23,
+          "011": 6,
+          "100": 23,
+          "101": 0,
+          "110": 14,
+          "111": 2
+        }
+      },
+      "m1r": {
+        "num_trials": 100,
+        "hurdle_positions": [
+          5.0,
+          8.5,
+          12.0
+        ],
+        "goal_success_rate": 0.33,
+        "all_clean_finish_rate": 0.33,
+        "all_verified_finish_rate": 0.16,
+        "any_bypass_episode_rate": 0.0,
+        "physical_fall_rate": 0.0,
+        "out_of_lane_rate": 0.0,
+        "hurdle_fail_rate": 0.67,
+        "clean_clear_rate": 0.6067,
+        "legacy_jump_clear_rate": 0.6067,
+        "physical_jump_landed_rate": 0.57,
+        "verified_airborne_clear_rate": 0.4933,
+        "verified_given_clean": 0.8132,
+        "hurdle_contact_rate": 0.2167,
+        "hurdle_knockdown_rate": 0.0067,
+        "hurdle_bypass_rate": 0.0,
+        "per_hurdle_metrics": [
+          {
+            "hurdle_index": 1,
+            "position_x_m": 5.0,
+            "reached_count": 100,
+            "clean_count": 94,
+            "verified_count": 84,
+            "contact_count": 5,
+            "bypass_count": 0,
+            "clean_given_reached": 0.94,
+            "verified_given_reached": 0.84,
+            "verified_given_clean": 0.8936
+          },
+          {
+            "hurdle_index": 2,
+            "position_x_m": 8.5,
+            "reached_count": 94,
+            "clean_count": 55,
+            "verified_count": 41,
+            "contact_count": 39,
+            "bypass_count": 0,
+            "clean_given_reached": 0.5851,
+            "verified_given_reached": 0.4362,
+            "verified_given_clean": 0.7455
+          },
+          {
+            "hurdle_index": 3,
+            "position_x_m": 12.0,
+            "reached_count": 55,
+            "clean_count": 33,
+            "verified_count": 23,
+            "contact_count": 21,
+            "bypass_count": 0,
+            "clean_given_reached": 0.6,
+            "verified_given_reached": 0.4182,
+            "verified_given_clean": 0.697
+          }
+        ],
+        "verified_pattern_counts": {
+          "000": 10,
+          "001": 2,
+          "010": 0,
+          "011": 4,
+          "100": 46,
+          "101": 1,
+          "110": 21,
+          "111": 16
+        }
+      },
+      "m1r_best": {
+        "num_trials": 100,
+        "hurdle_positions": [
+          5.0,
+          8.5,
+          12.0
+        ],
+        "goal_success_rate": 0.28,
+        "all_clean_finish_rate": 0.28,
+        "all_verified_finish_rate": 0.07,
+        "any_bypass_episode_rate": 0.0,
+        "physical_fall_rate": 0.01,
+        "out_of_lane_rate": 0.0,
+        "hurdle_fail_rate": 0.71,
+        "clean_clear_rate": 0.5533,
+        "legacy_jump_clear_rate": 0.5467,
+        "physical_jump_landed_rate": 0.4933,
+        "verified_airborne_clear_rate": 0.4267,
+        "verified_given_clean": 0.7711,
+        "hurdle_contact_rate": 0.2367,
+        "hurdle_knockdown_rate": 0.0267,
+        "hurdle_bypass_rate": 0.0,
+        "per_hurdle_metrics": [
+          {
+            "hurdle_index": 1,
+            "position_x_m": 5.0,
+            "reached_count": 100,
+            "clean_count": 91,
+            "verified_count": 83,
+            "contact_count": 9,
+            "bypass_count": 0,
+            "clean_given_reached": 0.91,
+            "verified_given_reached": 0.83,
+            "verified_given_clean": 0.9121
+          },
+          {
+            "hurdle_index": 2,
+            "position_x_m": 8.5,
+            "reached_count": 90,
+            "clean_count": 47,
+            "verified_count": 33,
+            "contact_count": 43,
+            "bypass_count": 0,
+            "clean_given_reached": 0.5222,
+            "verified_given_reached": 0.3667,
+            "verified_given_clean": 0.7021
+          },
+          {
+            "hurdle_index": 3,
+            "position_x_m": 12.0,
+            "reached_count": 47,
+            "clean_count": 28,
+            "verified_count": 12,
+            "contact_count": 19,
+            "bypass_count": 0,
+            "clean_given_reached": 0.5957,
+            "verified_given_reached": 0.2553,
+            "verified_given_clean": 0.4286
+          }
+        ],
+        "verified_pattern_counts": {
+          "000": 15,
+          "001": 0,
+          "010": 1,
+          "011": 1,
+          "100": 48,
+          "101": 4,
+          "110": 24,
+          "111": 7
+        }
+      }
+    },
+    "G06": {
+      "v6b2": {
+        "num_trials": 100,
+        "hurdle_positions": [
+          5.0,
+          8.5,
+          12.1
+        ],
+        "goal_success_rate": 0.64,
+        "all_clean_finish_rate": 0.64,
+        "all_verified_finish_rate": 0.0,
+        "any_bypass_episode_rate": 0.08,
+        "physical_fall_rate": 0.01,
+        "out_of_lane_rate": 0.0,
+        "hurdle_fail_rate": 0.35,
+        "clean_clear_rate": 0.8367,
+        "legacy_jump_clear_rate": 0.8133,
+        "physical_jump_landed_rate": 0.2367,
+        "verified_airborne_clear_rate": 0.2133,
+        "verified_given_clean": 0.255,
+        "hurdle_contact_rate": 0.0833,
+        "hurdle_knockdown_rate": 0.01,
+        "hurdle_bypass_rate": 0.0267,
+        "per_hurdle_metrics": [
+          {
+            "hurdle_index": 1,
+            "position_x_m": 5.0,
+            "reached_count": 100,
+            "clean_count": 100,
+            "verified_count": 4,
+            "contact_count": 0,
+            "bypass_count": 0,
+            "clean_given_reached": 1.0,
+            "verified_given_reached": 0.04,
+            "verified_given_clean": 0.04
+          },
+          {
+            "hurdle_index": 2,
+            "position_x_m": 8.5,
+            "reached_count": 100,
+            "clean_count": 86,
+            "verified_count": 40,
+            "contact_count": 10,
+            "bypass_count": 3,
+            "clean_given_reached": 0.86,
+            "verified_given_reached": 0.4,
+            "verified_given_clean": 0.4651
+          },
+          {
+            "hurdle_index": 3,
+            "position_x_m": 12.1,
+            "reached_count": 86,
+            "clean_count": 65,
+            "verified_count": 20,
+            "contact_count": 15,
+            "bypass_count": 5,
+            "clean_given_reached": 0.7558,
+            "verified_given_reached": 0.2326,
+            "verified_given_clean": 0.3077
+          }
+        ],
+        "verified_pattern_counts": {
+          "000": 48,
+          "001": 9,
+          "010": 29,
+          "011": 10,
+          "100": 2,
+          "101": 1,
+          "110": 1,
+          "111": 0
+        }
+      },
+      "m1": {
+        "num_trials": 100,
+        "hurdle_positions": [
+          5.0,
+          8.5,
+          12.1
+        ],
+        "goal_success_rate": 0.42,
+        "all_clean_finish_rate": 0.42,
+        "all_verified_finish_rate": 0.11,
+        "any_bypass_episode_rate": 0.01,
+        "physical_fall_rate": 0.02,
+        "out_of_lane_rate": 0.0,
+        "hurdle_fail_rate": 0.56,
+        "clean_clear_rate": 0.65,
+        "legacy_jump_clear_rate": 0.65,
+        "physical_jump_landed_rate": 0.47,
+        "verified_airborne_clear_rate": 0.3967,
+        "verified_given_clean": 0.6103,
+        "hurdle_contact_rate": 0.1767,
+        "hurdle_knockdown_rate": 0.0267,
+        "hurdle_bypass_rate": 0.0033,
+        "per_hurdle_metrics": [
+          {
+            "hurdle_index": 1,
+            "position_x_m": 5.0,
+            "reached_count": 100,
+            "clean_count": 96,
+            "verified_count": 39,
+            "contact_count": 3,
+            "bypass_count": 0,
+            "clean_given_reached": 0.96,
+            "verified_given_reached": 0.39,
+            "verified_given_clean": 0.4062
+          },
+          {
+            "hurdle_index": 2,
+            "position_x_m": 8.5,
+            "reached_count": 95,
+            "clean_count": 56,
+            "verified_count": 45,
+            "contact_count": 38,
+            "bypass_count": 0,
+            "clean_given_reached": 0.5895,
+            "verified_given_reached": 0.4737,
+            "verified_given_clean": 0.8036
+          },
+          {
+            "hurdle_index": 3,
+            "position_x_m": 12.1,
+            "reached_count": 56,
+            "clean_count": 43,
+            "verified_count": 35,
+            "contact_count": 12,
+            "bypass_count": 1,
+            "clean_given_reached": 0.7679,
+            "verified_given_reached": 0.625,
+            "verified_given_clean": 0.814
+          }
+        ],
+        "verified_pattern_counts": {
+          "000": 25,
+          "001": 7,
+          "010": 13,
+          "011": 16,
+          "100": 22,
+          "101": 1,
+          "110": 5,
+          "111": 11
+        }
+      },
+      "m1r": {
+        "num_trials": 100,
+        "hurdle_positions": [
+          5.0,
+          8.5,
+          12.1
+        ],
+        "goal_success_rate": 0.39,
+        "all_clean_finish_rate": 0.39,
+        "all_verified_finish_rate": 0.15,
+        "any_bypass_episode_rate": 0.0,
+        "physical_fall_rate": 0.0,
+        "out_of_lane_rate": 0.0,
+        "hurdle_fail_rate": 0.61,
+        "clean_clear_rate": 0.6267,
+        "legacy_jump_clear_rate": 0.6267,
+        "physical_jump_landed_rate": 0.5367,
+        "verified_airborne_clear_rate": 0.4733,
+        "verified_given_clean": 0.7553,
+        "hurdle_contact_rate": 0.2,
+        "hurdle_knockdown_rate": 0.0133,
+        "hurdle_bypass_rate": 0.0,
+        "per_hurdle_metrics": [
+          {
+            "hurdle_index": 1,
+            "position_x_m": 5.0,
+            "reached_count": 100,
+            "clean_count": 94,
+            "verified_count": 84,
+            "contact_count": 5,
+            "bypass_count": 0,
+            "clean_given_reached": 0.94,
+            "verified_given_reached": 0.84,
+            "verified_given_clean": 0.8936
+          },
+          {
+            "hurdle_index": 2,
+            "position_x_m": 8.5,
+            "reached_count": 94,
+            "clean_count": 55,
+            "verified_count": 41,
+            "contact_count": 39,
+            "bypass_count": 0,
+            "clean_given_reached": 0.5851,
+            "verified_given_reached": 0.4362,
+            "verified_given_clean": 0.7455
+          },
+          {
+            "hurdle_index": 3,
+            "position_x_m": 12.1,
+            "reached_count": 55,
+            "clean_count": 39,
+            "verified_count": 17,
+            "contact_count": 16,
+            "bypass_count": 0,
+            "clean_given_reached": 0.7091,
+            "verified_given_reached": 0.3091,
+            "verified_given_clean": 0.4359
+          }
+        ],
+        "verified_pattern_counts": {
+          "000": 12,
+          "001": 0,
+          "010": 3,
+          "011": 1,
+          "100": 46,
+          "101": 1,
+          "110": 22,
+          "111": 15
+        }
+      },
+      "m1r_best": {
+        "num_trials": 100,
+        "hurdle_positions": [
+          5.0,
+          8.5,
+          12.1
+        ],
+        "goal_success_rate": 0.39,
+        "all_clean_finish_rate": 0.39,
+        "all_verified_finish_rate": 0.14,
+        "any_bypass_episode_rate": 0.0,
+        "physical_fall_rate": 0.02,
+        "out_of_lane_rate": 0.0,
+        "hurdle_fail_rate": 0.59,
+        "clean_clear_rate": 0.59,
+        "legacy_jump_clear_rate": 0.5833,
+        "physical_jump_landed_rate": 0.5067,
+        "verified_airborne_clear_rate": 0.4433,
+        "verified_given_clean": 0.7514,
+        "hurdle_contact_rate": 0.1967,
+        "hurdle_knockdown_rate": 0.0267,
+        "hurdle_bypass_rate": 0.0,
+        "per_hurdle_metrics": [
+          {
+            "hurdle_index": 1,
+            "position_x_m": 5.0,
+            "reached_count": 100,
+            "clean_count": 91,
+            "verified_count": 83,
+            "contact_count": 9,
+            "bypass_count": 0,
+            "clean_given_reached": 0.91,
+            "verified_given_reached": 0.83,
+            "verified_given_clean": 0.9121
+          },
+          {
+            "hurdle_index": 2,
+            "position_x_m": 8.5,
+            "reached_count": 90,
+            "clean_count": 47,
+            "verified_count": 33,
+            "contact_count": 43,
+            "bypass_count": 0,
+            "clean_given_reached": 0.5222,
+            "verified_given_reached": 0.3667,
+            "verified_given_clean": 0.7021
+          },
+          {
+            "hurdle_index": 3,
+            "position_x_m": 12.1,
+            "reached_count": 46,
+            "clean_count": 39,
+            "verified_count": 17,
+            "contact_count": 7,
+            "bypass_count": 0,
+            "clean_given_reached": 0.8478,
+            "verified_given_reached": 0.3696,
+            "verified_given_clean": 0.4359
+          }
+        ],
+        "verified_pattern_counts": {
+          "000": 14,
+          "001": 1,
+          "010": 2,
+          "011": 0,
+          "100": 50,
+          "101": 2,
+          "110": 17,
+          "111": 14
+        }
+      }
+    },
+    "G08": {
+      "v6b2": {
+        "num_trials": 100,
+        "hurdle_positions": [
+          5.0,
+          8.6,
+          12.1
+        ],
+        "goal_success_rate": 0.57,
+        "all_clean_finish_rate": 0.57,
+        "all_verified_finish_rate": 0.0,
+        "any_bypass_episode_rate": 0.06,
+        "physical_fall_rate": 0.0,
+        "out_of_lane_rate": 0.0,
+        "hurdle_fail_rate": 0.43,
+        "clean_clear_rate": 0.7933,
+        "legacy_jump_clear_rate": 0.7767,
+        "physical_jump_landed_rate": 0.15,
+        "verified_airborne_clear_rate": 0.14,
+        "verified_given_clean": 0.1765,
+        "hurdle_contact_rate": 0.1233,
+        "hurdle_knockdown_rate": 0.0167,
+        "hurdle_bypass_rate": 0.02,
+        "per_hurdle_metrics": [
+          {
+            "hurdle_index": 1,
+            "position_x_m": 5.0,
+            "reached_count": 100,
+            "clean_count": 100,
+            "verified_count": 4,
+            "contact_count": 0,
+            "bypass_count": 0,
+            "clean_given_reached": 1.0,
+            "verified_given_reached": 0.04,
+            "verified_given_clean": 0.04
+          },
+          {
+            "hurdle_index": 2,
+            "position_x_m": 8.6,
+            "reached_count": 100,
+            "clean_count": 81,
+            "verified_count": 15,
+            "contact_count": 16,
+            "bypass_count": 3,
+            "clean_given_reached": 0.81,
+            "verified_given_reached": 0.15,
+            "verified_given_clean": 0.1852
+          },
+          {
+            "hurdle_index": 3,
+            "position_x_m": 12.1,
+            "reached_count": 81,
+            "clean_count": 57,
+            "verified_count": 23,
+            "contact_count": 21,
+            "bypass_count": 3,
+            "clean_given_reached": 0.7037,
+            "verified_given_reached": 0.284,
+            "verified_given_clean": 0.4035
+          }
+        ],
+        "verified_pattern_counts": {
+          "000": 64,
+          "001": 18,
+          "010": 11,
+          "011": 3,
+          "100": 1,
+          "101": 2,
+          "110": 1,
+          "111": 0
+        }
+      },
+      "m1": {
+        "num_trials": 100,
+        "hurdle_positions": [
+          5.0,
+          8.6,
+          12.1
+        ],
+        "goal_success_rate": 0.53,
+        "all_clean_finish_rate": 0.53,
+        "all_verified_finish_rate": 0.08,
+        "any_bypass_episode_rate": 0.0,
+        "physical_fall_rate": 0.02,
+        "out_of_lane_rate": 0.0,
+        "hurdle_fail_rate": 0.45,
+        "clean_clear_rate": 0.7867,
+        "legacy_jump_clear_rate": 0.7867,
+        "physical_jump_landed_rate": 0.4567,
+        "verified_airborne_clear_rate": 0.4033,
+        "verified_given_clean": 0.5127,
+        "hurdle_contact_rate": 0.1467,
+        "hurdle_knockdown_rate": 0.0233,
+        "hurdle_bypass_rate": 0.0,
+        "per_hurdle_metrics": [
+          {
+            "hurdle_index": 1,
+            "position_x_m": 5.0,
+            "reached_count": 100,
+            "clean_count": 96,
+            "verified_count": 39,
+            "contact_count": 3,
+            "bypass_count": 0,
+            "clean_given_reached": 0.96,
+            "verified_given_reached": 0.39,
+            "verified_given_clean": 0.4062
+          },
+          {
+            "hurdle_index": 2,
+            "position_x_m": 8.6,
+            "reached_count": 95,
+            "clean_count": 87,
+            "verified_count": 45,
+            "contact_count": 8,
+            "bypass_count": 0,
+            "clean_given_reached": 0.9158,
+            "verified_given_reached": 0.4737,
+            "verified_given_clean": 0.5172
+          },
+          {
+            "hurdle_index": 3,
+            "position_x_m": 12.1,
+            "reached_count": 86,
+            "clean_count": 53,
+            "verified_count": 37,
+            "contact_count": 33,
+            "bypass_count": 0,
+            "clean_given_reached": 0.6163,
+            "verified_given_reached": 0.4302,
+            "verified_given_clean": 0.6981
+          }
+        ],
+        "verified_pattern_counts": {
+          "000": 21,
+          "001": 18,
+          "010": 15,
+          "011": 7,
+          "100": 12,
+          "101": 4,
+          "110": 15,
+          "111": 8
+        }
+      },
+      "m1r": {
+        "num_trials": 100,
+        "hurdle_positions": [
+          5.0,
+          8.6,
+          12.1
+        ],
+        "goal_success_rate": 0.56,
+        "all_clean_finish_rate": 0.56,
+        "all_verified_finish_rate": 0.13,
+        "any_bypass_episode_rate": 0.0,
+        "physical_fall_rate": 0.0,
+        "out_of_lane_rate": 0.0,
+        "hurdle_fail_rate": 0.44,
+        "clean_clear_rate": 0.7667,
+        "legacy_jump_clear_rate": 0.7633,
+        "physical_jump_landed_rate": 0.56,
+        "verified_airborne_clear_rate": 0.5133,
+        "verified_given_clean": 0.6696,
+        "hurdle_contact_rate": 0.1367,
+        "hurdle_knockdown_rate": 0.0133,
+        "hurdle_bypass_rate": 0.0,
+        "per_hurdle_metrics": [
+          {
+            "hurdle_index": 1,
+            "position_x_m": 5.0,
+            "reached_count": 100,
+            "clean_count": 94,
+            "verified_count": 84,
+            "contact_count": 5,
+            "bypass_count": 0,
+            "clean_given_reached": 0.94,
+            "verified_given_reached": 0.84,
+            "verified_given_clean": 0.8936
+          },
+          {
+            "hurdle_index": 2,
+            "position_x_m": 8.6,
+            "reached_count": 94,
+            "clean_count": 80,
+            "verified_count": 42,
+            "contact_count": 13,
+            "bypass_count": 0,
+            "clean_given_reached": 0.8511,
+            "verified_given_reached": 0.4468,
+            "verified_given_clean": 0.525
+          },
+          {
+            "hurdle_index": 3,
+            "position_x_m": 12.1,
+            "reached_count": 80,
+            "clean_count": 56,
+            "verified_count": 28,
+            "contact_count": 23,
+            "bypass_count": 0,
+            "clean_given_reached": 0.7,
+            "verified_given_reached": 0.35,
+            "verified_given_clean": 0.5
+          }
+        ],
+        "verified_pattern_counts": {
+          "000": 12,
+          "001": 1,
+          "010": 2,
+          "011": 1,
+          "100": 32,
+          "101": 13,
+          "110": 26,
+          "111": 13
+        }
+      },
+      "m1r_best": {
+        "num_trials": 100,
+        "hurdle_positions": [
+          5.0,
+          8.6,
+          12.1
+        ],
+        "goal_success_rate": 0.47,
+        "all_clean_finish_rate": 0.47,
+        "all_verified_finish_rate": 0.14,
+        "any_bypass_episode_rate": 0.0,
+        "physical_fall_rate": 0.01,
+        "out_of_lane_rate": 0.0,
+        "hurdle_fail_rate": 0.52,
+        "clean_clear_rate": 0.6733,
+        "legacy_jump_clear_rate": 0.6633,
+        "physical_jump_landed_rate": 0.5533,
+        "verified_airborne_clear_rate": 0.48,
+        "verified_given_clean": 0.7129,
+        "hurdle_contact_rate": 0.17,
+        "hurdle_knockdown_rate": 0.02,
+        "hurdle_bypass_rate": 0.0,
+        "per_hurdle_metrics": [
+          {
+            "hurdle_index": 1,
+            "position_x_m": 5.0,
+            "reached_count": 100,
+            "clean_count": 91,
+            "verified_count": 83,
+            "contact_count": 9,
+            "bypass_count": 0,
+            "clean_given_reached": 0.91,
+            "verified_given_reached": 0.83,
+            "verified_given_clean": 0.9121
+          },
+          {
+            "hurdle_index": 2,
+            "position_x_m": 8.6,
+            "reached_count": 90,
+            "clean_count": 64,
+            "verified_count": 33,
+            "contact_count": 25,
+            "bypass_count": 0,
+            "clean_given_reached": 0.7111,
+            "verified_given_reached": 0.3667,
+            "verified_given_clean": 0.5156
+          },
+          {
+            "hurdle_index": 3,
+            "position_x_m": 12.1,
+            "reached_count": 64,
+            "clean_count": 47,
+            "verified_count": 28,
+            "contact_count": 17,
+            "bypass_count": 0,
+            "clean_given_reached": 0.7344,
+            "verified_given_reached": 0.4375,
+            "verified_given_clean": 0.5957
+          }
+        ],
+        "verified_pattern_counts": {
+          "000": 12,
+          "001": 1,
+          "010": 3,
+          "011": 1,
+          "100": 42,
+          "101": 12,
+          "110": 15,
+          "111": 14
+        }
+      }
+    },
+    "G09": {
+      "v6b2": {
+        "num_trials": 100,
+        "hurdle_positions": [
+          5.0,
+          8.6,
+          12.2
+        ],
+        "goal_success_rate": 0.44,
+        "all_clean_finish_rate": 0.44,
+        "all_verified_finish_rate": 0.0,
+        "any_bypass_episode_rate": 0.06,
+        "physical_fall_rate": 0.0,
+        "out_of_lane_rate": 0.0,
+        "hurdle_fail_rate": 0.56,
+        "clean_clear_rate": 0.75,
+        "legacy_jump_clear_rate": 0.74,
+        "physical_jump_landed_rate": 0.1067,
+        "verified_airborne_clear_rate": 0.1,
+        "verified_given_clean": 0.1333,
+        "hurdle_contact_rate": 0.1667,
+        "hurdle_knockdown_rate": 0.01,
+        "hurdle_bypass_rate": 0.02,
+        "per_hurdle_metrics": [
+          {
+            "hurdle_index": 1,
+            "position_x_m": 5.0,
+            "reached_count": 100,
+            "clean_count": 100,
+            "verified_count": 4,
+            "contact_count": 0,
+            "bypass_count": 0,
+            "clean_given_reached": 1.0,
+            "verified_given_reached": 0.04,
+            "verified_given_clean": 0.04
+          },
+          {
+            "hurdle_index": 2,
+            "position_x_m": 8.6,
+            "reached_count": 100,
+            "clean_count": 81,
+            "verified_count": 15,
+            "contact_count": 16,
+            "bypass_count": 3,
+            "clean_given_reached": 0.81,
+            "verified_given_reached": 0.15,
+            "verified_given_clean": 0.1852
+          },
+          {
+            "hurdle_index": 3,
+            "position_x_m": 12.2,
+            "reached_count": 81,
+            "clean_count": 44,
+            "verified_count": 11,
+            "contact_count": 34,
+            "bypass_count": 3,
+            "clean_given_reached": 0.5432,
+            "verified_given_reached": 0.1358,
+            "verified_given_clean": 0.25
+          }
+        ],
+        "verified_pattern_counts": {
+          "000": 72,
+          "001": 10,
+          "010": 13,
+          "011": 1,
+          "100": 3,
+          "101": 0,
+          "110": 1,
+          "111": 0
+        }
+      },
+      "m1": {
+        "num_trials": 100,
+        "hurdle_positions": [
+          5.0,
+          8.6,
+          12.2
+        ],
+        "goal_success_rate": 0.66,
+        "all_clean_finish_rate": 0.66,
+        "all_verified_finish_rate": 0.15,
+        "any_bypass_episode_rate": 0.01,
+        "physical_fall_rate": 0.02,
+        "out_of_lane_rate": 0.0,
+        "hurdle_fail_rate": 0.32,
+        "clean_clear_rate": 0.83,
+        "legacy_jump_clear_rate": 0.83,
+        "physical_jump_landed_rate": 0.42,
+        "verified_airborne_clear_rate": 0.3867,
+        "verified_given_clean": 0.4659,
+        "hurdle_contact_rate": 0.0967,
+        "hurdle_knockdown_rate": 0.01,
+        "hurdle_bypass_rate": 0.0033,
+        "per_hurdle_metrics": [
+          {
+            "hurdle_index": 1,
+            "position_x_m": 5.0,
+            "reached_count": 100,
+            "clean_count": 96,
+            "verified_count": 39,
+            "contact_count": 3,
+            "bypass_count": 0,
+            "clean_given_reached": 0.96,
+            "verified_given_reached": 0.39,
+            "verified_given_clean": 0.4062
+          },
+          {
+            "hurdle_index": 2,
+            "position_x_m": 8.6,
+            "reached_count": 95,
+            "clean_count": 87,
+            "verified_count": 45,
+            "contact_count": 8,
+            "bypass_count": 0,
+            "clean_given_reached": 0.9158,
+            "verified_given_reached": 0.4737,
+            "verified_given_clean": 0.5172
+          },
+          {
+            "hurdle_index": 3,
+            "position_x_m": 12.2,
+            "reached_count": 86,
+            "clean_count": 66,
+            "verified_count": 32,
+            "contact_count": 18,
+            "bypass_count": 1,
+            "clean_given_reached": 0.7674,
+            "verified_given_reached": 0.3721,
+            "verified_given_clean": 0.4848
+          }
+        ],
+        "verified_pattern_counts": {
+          "000": 35,
+          "001": 4,
+          "010": 13,
+          "011": 9,
+          "100": 12,
+          "101": 4,
+          "110": 8,
+          "111": 15
+        }
+      },
+      "m1r": {
+        "num_trials": 100,
+        "hurdle_positions": [
+          5.0,
+          8.6,
+          12.2
+        ],
+        "goal_success_rate": 0.62,
+        "all_clean_finish_rate": 0.62,
+        "all_verified_finish_rate": 0.15,
+        "any_bypass_episode_rate": 0.0,
+        "physical_fall_rate": 0.0,
+        "out_of_lane_rate": 0.0,
+        "hurdle_fail_rate": 0.38,
+        "clean_clear_rate": 0.7867,
+        "legacy_jump_clear_rate": 0.7833,
+        "physical_jump_landed_rate": 0.55,
+        "verified_airborne_clear_rate": 0.5033,
+        "verified_given_clean": 0.6398,
+        "hurdle_contact_rate": 0.1167,
+        "hurdle_knockdown_rate": 0.0067,
+        "hurdle_bypass_rate": 0.0,
+        "per_hurdle_metrics": [
+          {
+            "hurdle_index": 1,
+            "position_x_m": 5.0,
+            "reached_count": 100,
+            "clean_count": 94,
+            "verified_count": 84,
+            "contact_count": 5,
+            "bypass_count": 0,
+            "clean_given_reached": 0.94,
+            "verified_given_reached": 0.84,
+            "verified_given_clean": 0.8936
+          },
+          {
+            "hurdle_index": 2,
+            "position_x_m": 8.6,
+            "reached_count": 94,
+            "clean_count": 80,
+            "verified_count": 42,
+            "contact_count": 13,
+            "bypass_count": 0,
+            "clean_given_reached": 0.8511,
+            "verified_given_reached": 0.4468,
+            "verified_given_clean": 0.525
+          },
+          {
+            "hurdle_index": 3,
+            "position_x_m": 12.2,
+            "reached_count": 80,
+            "clean_count": 62,
+            "verified_count": 25,
+            "contact_count": 17,
+            "bypass_count": 0,
+            "clean_given_reached": 0.775,
+            "verified_given_reached": 0.3125,
+            "verified_given_clean": 0.4032
+          }
+        ],
+        "verified_pattern_counts": {
+          "000": 12,
+          "001": 1,
+          "010": 3,
+          "011": 0,
+          "100": 36,
+          "101": 9,
+          "110": 24,
+          "111": 15
+        }
+      },
+      "m1r_best": {
+        "num_trials": 100,
+        "hurdle_positions": [
+          5.0,
+          8.6,
+          12.2
+        ],
+        "goal_success_rate": 0.47,
+        "all_clean_finish_rate": 0.47,
+        "all_verified_finish_rate": 0.14,
+        "any_bypass_episode_rate": 0.0,
+        "physical_fall_rate": 0.01,
+        "out_of_lane_rate": 0.0,
+        "hurdle_fail_rate": 0.52,
+        "clean_clear_rate": 0.6733,
+        "legacy_jump_clear_rate": 0.6567,
+        "physical_jump_landed_rate": 0.53,
+        "verified_airborne_clear_rate": 0.4633,
+        "verified_given_clean": 0.6881,
+        "hurdle_contact_rate": 0.17,
+        "hurdle_knockdown_rate": 0.02,
+        "hurdle_bypass_rate": 0.0,
+        "per_hurdle_metrics": [
+          {
+            "hurdle_index": 1,
+            "position_x_m": 5.0,
+            "reached_count": 100,
+            "clean_count": 91,
+            "verified_count": 83,
+            "contact_count": 9,
+            "bypass_count": 0,
+            "clean_given_reached": 0.91,
+            "verified_given_reached": 0.83,
+            "verified_given_clean": 0.9121
+          },
+          {
+            "hurdle_index": 2,
+            "position_x_m": 8.6,
+            "reached_count": 90,
+            "clean_count": 64,
+            "verified_count": 33,
+            "contact_count": 25,
+            "bypass_count": 0,
+            "clean_given_reached": 0.7111,
+            "verified_given_reached": 0.3667,
+            "verified_given_clean": 0.5156
+          },
+          {
+            "hurdle_index": 3,
+            "position_x_m": 12.2,
+            "reached_count": 64,
+            "clean_count": 47,
+            "verified_count": 23,
+            "contact_count": 17,
+            "bypass_count": 0,
+            "clean_given_reached": 0.7344,
+            "verified_given_reached": 0.3594,
+            "verified_given_clean": 0.4894
+          }
+        ],
+        "verified_pattern_counts": {
+          "000": 12,
+          "001": 1,
+          "010": 3,
+          "011": 1,
+          "100": 47,
+          "101": 7,
+          "110": 15,
+          "111": 14
+        }
+      }
+    }
+  },
+  "V7_D1": {
+    "G05": {
+      "m1r": {
+        "clean_confirm": {
+          "num_trials": 100,
+          "hurdle_positions": [
+            5.0,
+            8.5,
+            12.0
+          ],
+          "goal_success_rate": 0.33,
+          "all_clean_finish_rate": 0.33,
+          "all_verified_finish_rate": 0.16,
+          "any_bypass_episode_rate": 0.0,
+          "physical_fall_rate": 0.0,
+          "out_of_lane_rate": 0.0,
+          "hurdle_fail_rate": 0.67,
+          "clean_clear_rate": 0.6067,
+          "legacy_jump_clear_rate": 0.6067,
+          "physical_jump_landed_rate": 0.57,
+          "verified_airborne_clear_rate": 0.4933,
+          "verified_given_clean": 0.8132,
+          "hurdle_contact_rate": 0.2167,
+          "hurdle_knockdown_rate": 0.0067,
+          "hurdle_bypass_rate": 0.0,
+          "per_hurdle_metrics": [
+            {
+              "hurdle_index": 1,
+              "position_x_m": 5.0,
+              "reached_count": 100,
+              "clean_count": 94,
+              "verified_count": 84,
+              "contact_count": 5,
+              "bypass_count": 0,
+              "clean_given_reached": 0.94,
+              "verified_given_reached": 0.84,
+              "verified_given_clean": 0.8936
+            },
+            {
+              "hurdle_index": 2,
+              "position_x_m": 8.5,
+              "reached_count": 94,
+              "clean_count": 55,
+              "verified_count": 41,
+              "contact_count": 39,
+              "bypass_count": 0,
+              "clean_given_reached": 0.5851,
+              "verified_given_reached": 0.4362,
+              "verified_given_clean": 0.7455
+            },
+            {
+              "hurdle_index": 3,
+              "position_x_m": 12.0,
+              "reached_count": 55,
+              "clean_count": 33,
+              "verified_count": 23,
+              "contact_count": 21,
+              "bypass_count": 0,
+              "clean_given_reached": 0.6,
+              "verified_given_reached": 0.4182,
+              "verified_given_clean": 0.697
+            }
+          ],
+          "verified_pattern_counts": {
+            "000": 10,
+            "001": 2,
+            "010": 0,
+            "011": 4,
+            "100": 46,
+            "101": 1,
+            "110": 21,
+            "111": 16
+          }
+        },
+        "geometric_pass": {
+          "num_trials": 100,
+          "hurdle_positions": [
+            5.0,
+            8.5,
+            12.0
+          ],
+          "goal_success_rate": 0.3,
+          "all_clean_finish_rate": 0.3,
+          "all_verified_finish_rate": 0.15,
+          "any_bypass_episode_rate": 0.0,
+          "physical_fall_rate": 0.0,
+          "out_of_lane_rate": 0.0,
+          "hurdle_fail_rate": 0.7,
+          "clean_clear_rate": 0.62,
+          "legacy_jump_clear_rate": 0.6167,
+          "physical_jump_landed_rate": 0.6167,
+          "verified_airborne_clear_rate": 0.5433,
+          "verified_given_clean": 0.8763,
+          "hurdle_contact_rate": 0.2267,
+          "hurdle_knockdown_rate": 0.0267,
+          "hurdle_bypass_rate": 0.0,
+          "per_hurdle_metrics": [
+            {
+              "hurdle_index": 1,
+              "position_x_m": 5.0,
+              "reached_count": 100,
+              "clean_count": 94,
+              "verified_count": 84,
+              "contact_count": 5,
+              "bypass_count": 0,
+              "clean_given_reached": 0.94,
+              "verified_given_reached": 0.84,
+              "verified_given_clean": 0.8936
+            },
+            {
+              "hurdle_index": 2,
+              "position_x_m": 8.5,
+              "reached_count": 94,
+              "clean_count": 62,
+              "verified_count": 52,
+              "contact_count": 31,
+              "bypass_count": 0,
+              "clean_given_reached": 0.6596,
+              "verified_given_reached": 0.5532,
+              "verified_given_clean": 0.8387
+            },
+            {
+              "hurdle_index": 3,
+              "position_x_m": 12.0,
+              "reached_count": 62,
+              "clean_count": 30,
+              "verified_count": 27,
+              "contact_count": 32,
+              "bypass_count": 0,
+              "clean_given_reached": 0.4839,
+              "verified_given_reached": 0.4355,
+              "verified_given_clean": 0.9
+            }
+          ],
+          "verified_pattern_counts": {
+            "000": 8,
+            "001": 1,
+            "010": 0,
+            "011": 7,
+            "100": 35,
+            "101": 4,
+            "110": 30,
+            "111": 15
+          }
+        }
+      },
+      "m1r_best": {
+        "clean_confirm": {
+          "num_trials": 100,
+          "hurdle_positions": [
+            5.0,
+            8.5,
+            12.0
+          ],
+          "goal_success_rate": 0.28,
+          "all_clean_finish_rate": 0.28,
+          "all_verified_finish_rate": 0.07,
+          "any_bypass_episode_rate": 0.0,
+          "physical_fall_rate": 0.01,
+          "out_of_lane_rate": 0.0,
+          "hurdle_fail_rate": 0.71,
+          "clean_clear_rate": 0.5533,
+          "legacy_jump_clear_rate": 0.5467,
+          "physical_jump_landed_rate": 0.4933,
+          "verified_airborne_clear_rate": 0.4267,
+          "verified_given_clean": 0.7711,
+          "hurdle_contact_rate": 0.2367,
+          "hurdle_knockdown_rate": 0.0267,
+          "hurdle_bypass_rate": 0.0,
+          "per_hurdle_metrics": [
+            {
+              "hurdle_index": 1,
+              "position_x_m": 5.0,
+              "reached_count": 100,
+              "clean_count": 91,
+              "verified_count": 83,
+              "contact_count": 9,
+              "bypass_count": 0,
+              "clean_given_reached": 0.91,
+              "verified_given_reached": 0.83,
+              "verified_given_clean": 0.9121
+            },
+            {
+              "hurdle_index": 2,
+              "position_x_m": 8.5,
+              "reached_count": 90,
+              "clean_count": 47,
+              "verified_count": 33,
+              "contact_count": 43,
+              "bypass_count": 0,
+              "clean_given_reached": 0.5222,
+              "verified_given_reached": 0.3667,
+              "verified_given_clean": 0.7021
+            },
+            {
+              "hurdle_index": 3,
+              "position_x_m": 12.0,
+              "reached_count": 47,
+              "clean_count": 28,
+              "verified_count": 12,
+              "contact_count": 19,
+              "bypass_count": 0,
+              "clean_given_reached": 0.5957,
+              "verified_given_reached": 0.2553,
+              "verified_given_clean": 0.4286
+            }
+          ],
+          "verified_pattern_counts": {
+            "000": 15,
+            "001": 0,
+            "010": 1,
+            "011": 1,
+            "100": 48,
+            "101": 4,
+            "110": 24,
+            "111": 7
+          }
+        },
+        "geometric_pass": {
+          "num_trials": 100,
+          "hurdle_positions": [
+            5.0,
+            8.5,
+            12.0
+          ],
+          "goal_success_rate": 0.27,
+          "all_clean_finish_rate": 0.27,
+          "all_verified_finish_rate": 0.14,
+          "any_bypass_episode_rate": 0.0,
+          "physical_fall_rate": 0.01,
+          "out_of_lane_rate": 0.0,
+          "hurdle_fail_rate": 0.72,
+          "clean_clear_rate": 0.5667,
+          "legacy_jump_clear_rate": 0.5433,
+          "physical_jump_landed_rate": 0.5533,
+          "verified_airborne_clear_rate": 0.4833,
+          "verified_given_clean": 0.8529,
+          "hurdle_contact_rate": 0.24,
+          "hurdle_knockdown_rate": 0.03,
+          "hurdle_bypass_rate": 0.0,
+          "per_hurdle_metrics": [
+            {
+              "hurdle_index": 1,
+              "position_x_m": 5.0,
+              "reached_count": 100,
+              "clean_count": 91,
+              "verified_count": 83,
+              "contact_count": 9,
+              "bypass_count": 0,
+              "clean_given_reached": 0.91,
+              "verified_given_reached": 0.83,
+              "verified_given_clean": 0.9121
+            },
+            {
+              "hurdle_index": 2,
+              "position_x_m": 8.5,
+              "reached_count": 91,
+              "clean_count": 51,
+              "verified_count": 42,
+              "contact_count": 40,
+              "bypass_count": 0,
+              "clean_given_reached": 0.5604,
+              "verified_given_reached": 0.4615,
+              "verified_given_clean": 0.8235
+            },
+            {
+              "hurdle_index": 3,
+              "position_x_m": 12.0,
+              "reached_count": 51,
+              "clean_count": 28,
+              "verified_count": 20,
+              "contact_count": 23,
+              "bypass_count": 0,
+              "clean_given_reached": 0.549,
+              "verified_given_reached": 0.3922,
+              "verified_given_clean": 0.7143
+            }
+          ],
+          "verified_pattern_counts": {
+            "000": 9,
+            "001": 2,
+            "010": 5,
+            "011": 1,
+            "100": 44,
+            "101": 3,
+            "110": 22,
+            "111": 14
+          }
+        }
+      }
+    },
+    "G06": {
+      "m1r": {
+        "clean_confirm": {
+          "num_trials": 100,
+          "hurdle_positions": [
+            5.0,
+            8.5,
+            12.1
+          ],
+          "goal_success_rate": 0.39,
+          "all_clean_finish_rate": 0.39,
+          "all_verified_finish_rate": 0.15,
+          "any_bypass_episode_rate": 0.0,
+          "physical_fall_rate": 0.0,
+          "out_of_lane_rate": 0.0,
+          "hurdle_fail_rate": 0.61,
+          "clean_clear_rate": 0.6267,
+          "legacy_jump_clear_rate": 0.6267,
+          "physical_jump_landed_rate": 0.5367,
+          "verified_airborne_clear_rate": 0.4733,
+          "verified_given_clean": 0.7553,
+          "hurdle_contact_rate": 0.2,
+          "hurdle_knockdown_rate": 0.0133,
+          "hurdle_bypass_rate": 0.0,
+          "per_hurdle_metrics": [
+            {
+              "hurdle_index": 1,
+              "position_x_m": 5.0,
+              "reached_count": 100,
+              "clean_count": 94,
+              "verified_count": 84,
+              "contact_count": 5,
+              "bypass_count": 0,
+              "clean_given_reached": 0.94,
+              "verified_given_reached": 0.84,
+              "verified_given_clean": 0.8936
+            },
+            {
+              "hurdle_index": 2,
+              "position_x_m": 8.5,
+              "reached_count": 94,
+              "clean_count": 55,
+              "verified_count": 41,
+              "contact_count": 39,
+              "bypass_count": 0,
+              "clean_given_reached": 0.5851,
+              "verified_given_reached": 0.4362,
+              "verified_given_clean": 0.7455
+            },
+            {
+              "hurdle_index": 3,
+              "position_x_m": 12.1,
+              "reached_count": 55,
+              "clean_count": 39,
+              "verified_count": 17,
+              "contact_count": 16,
+              "bypass_count": 0,
+              "clean_given_reached": 0.7091,
+              "verified_given_reached": 0.3091,
+              "verified_given_clean": 0.4359
+            }
+          ],
+          "verified_pattern_counts": {
+            "000": 12,
+            "001": 0,
+            "010": 3,
+            "011": 1,
+            "100": 46,
+            "101": 1,
+            "110": 22,
+            "111": 15
+          }
+        },
+        "geometric_pass": {
+          "num_trials": 100,
+          "hurdle_positions": [
+            5.0,
+            8.5,
+            12.1
+          ],
+          "goal_success_rate": 0.5,
+          "all_clean_finish_rate": 0.5,
+          "all_verified_finish_rate": 0.27,
+          "any_bypass_episode_rate": 0.0,
+          "physical_fall_rate": 0.02,
+          "out_of_lane_rate": 0.0,
+          "hurdle_fail_rate": 0.48,
+          "clean_clear_rate": 0.6933,
+          "legacy_jump_clear_rate": 0.68,
+          "physical_jump_landed_rate": 0.6333,
+          "verified_airborne_clear_rate": 0.57,
+          "verified_given_clean": 0.8221,
+          "hurdle_contact_rate": 0.1533,
+          "hurdle_knockdown_rate": 0.02,
+          "hurdle_bypass_rate": 0.0,
+          "per_hurdle_metrics": [
+            {
+              "hurdle_index": 1,
+              "position_x_m": 5.0,
+              "reached_count": 100,
+              "clean_count": 94,
+              "verified_count": 84,
+              "contact_count": 5,
+              "bypass_count": 0,
+              "clean_given_reached": 0.94,
+              "verified_given_reached": 0.84,
+              "verified_given_clean": 0.8936
+            },
+            {
+              "hurdle_index": 2,
+              "position_x_m": 8.5,
+              "reached_count": 94,
+              "clean_count": 62,
+              "verified_count": 52,
+              "contact_count": 31,
+              "bypass_count": 0,
+              "clean_given_reached": 0.6596,
+              "verified_given_reached": 0.5532,
+              "verified_given_clean": 0.8387
+            },
+            {
+              "hurdle_index": 3,
+              "position_x_m": 12.1,
+              "reached_count": 62,
+              "clean_count": 52,
+              "verified_count": 35,
+              "contact_count": 10,
+              "bypass_count": 0,
+              "clean_given_reached": 0.8387,
+              "verified_given_reached": 0.5645,
+              "verified_given_clean": 0.6731
+            }
+          ],
+          "verified_pattern_counts": {
+            "000": 9,
+            "001": 0,
+            "010": 1,
+            "011": 6,
+            "100": 39,
+            "101": 0,
+            "110": 16,
+            "111": 29
+          }
+        }
+      },
+      "m1r_best": {
+        "clean_confirm": {
+          "num_trials": 100,
+          "hurdle_positions": [
+            5.0,
+            8.5,
+            12.1
+          ],
+          "goal_success_rate": 0.39,
+          "all_clean_finish_rate": 0.39,
+          "all_verified_finish_rate": 0.14,
+          "any_bypass_episode_rate": 0.0,
+          "physical_fall_rate": 0.02,
+          "out_of_lane_rate": 0.0,
+          "hurdle_fail_rate": 0.59,
+          "clean_clear_rate": 0.59,
+          "legacy_jump_clear_rate": 0.5833,
+          "physical_jump_landed_rate": 0.5067,
+          "verified_airborne_clear_rate": 0.4433,
+          "verified_given_clean": 0.7514,
+          "hurdle_contact_rate": 0.1967,
+          "hurdle_knockdown_rate": 0.0267,
+          "hurdle_bypass_rate": 0.0,
+          "per_hurdle_metrics": [
+            {
+              "hurdle_index": 1,
+              "position_x_m": 5.0,
+              "reached_count": 100,
+              "clean_count": 91,
+              "verified_count": 83,
+              "contact_count": 9,
+              "bypass_count": 0,
+              "clean_given_reached": 0.91,
+              "verified_given_reached": 0.83,
+              "verified_given_clean": 0.9121
+            },
+            {
+              "hurdle_index": 2,
+              "position_x_m": 8.5,
+              "reached_count": 90,
+              "clean_count": 47,
+              "verified_count": 33,
+              "contact_count": 43,
+              "bypass_count": 0,
+              "clean_given_reached": 0.5222,
+              "verified_given_reached": 0.3667,
+              "verified_given_clean": 0.7021
+            },
+            {
+              "hurdle_index": 3,
+              "position_x_m": 12.1,
+              "reached_count": 46,
+              "clean_count": 39,
+              "verified_count": 17,
+              "contact_count": 7,
+              "bypass_count": 0,
+              "clean_given_reached": 0.8478,
+              "verified_given_reached": 0.3696,
+              "verified_given_clean": 0.4359
+            }
+          ],
+          "verified_pattern_counts": {
+            "000": 14,
+            "001": 1,
+            "010": 2,
+            "011": 0,
+            "100": 50,
+            "101": 2,
+            "110": 17,
+            "111": 14
+          }
+        },
+        "geometric_pass": {
+          "num_trials": 100,
+          "hurdle_positions": [
+            5.0,
+            8.5,
+            12.1
+          ],
+          "goal_success_rate": 0.37,
+          "all_clean_finish_rate": 0.37,
+          "all_verified_finish_rate": 0.12,
+          "any_bypass_episode_rate": 0.0,
+          "physical_fall_rate": 0.0,
+          "out_of_lane_rate": 0.0,
+          "hurdle_fail_rate": 0.63,
+          "clean_clear_rate": 0.5967,
+          "legacy_jump_clear_rate": 0.5767,
+          "physical_jump_landed_rate": 0.55,
+          "verified_airborne_clear_rate": 0.4733,
+          "verified_given_clean": 0.7933,
+          "hurdle_contact_rate": 0.1967,
+          "hurdle_knockdown_rate": 0.02,
+          "hurdle_bypass_rate": 0.0,
+          "per_hurdle_metrics": [
+            {
+              "hurdle_index": 1,
+              "position_x_m": 5.0,
+              "reached_count": 100,
+              "clean_count": 91,
+              "verified_count": 83,
+              "contact_count": 9,
+              "bypass_count": 0,
+              "clean_given_reached": 0.91,
+              "verified_given_reached": 0.83,
+              "verified_given_clean": 0.9121
+            },
+            {
+              "hurdle_index": 2,
+              "position_x_m": 8.5,
+              "reached_count": 91,
+              "clean_count": 51,
+              "verified_count": 42,
+              "contact_count": 40,
+              "bypass_count": 0,
+              "clean_given_reached": 0.5604,
+              "verified_given_reached": 0.4615,
+              "verified_given_clean": 0.8235
+            },
+            {
+              "hurdle_index": 3,
+              "position_x_m": 12.1,
+              "reached_count": 51,
+              "clean_count": 37,
+              "verified_count": 17,
+              "contact_count": 10,
+              "bypass_count": 0,
+              "clean_given_reached": 0.7255,
+              "verified_given_reached": 0.3333,
+              "verified_given_clean": 0.4595
+            }
+          ],
+          "verified_pattern_counts": {
+            "000": 11,
+            "001": 0,
+            "010": 2,
+            "011": 4,
+            "100": 46,
+            "101": 1,
+            "110": 24,
+            "111": 12
+          }
+        }
+      }
+    },
+    "G08": {
+      "m1r": {
+        "clean_confirm": {
+          "num_trials": 100,
+          "hurdle_positions": [
+            5.0,
+            8.6,
+            12.1
+          ],
+          "goal_success_rate": 0.56,
+          "all_clean_finish_rate": 0.56,
+          "all_verified_finish_rate": 0.13,
+          "any_bypass_episode_rate": 0.0,
+          "physical_fall_rate": 0.0,
+          "out_of_lane_rate": 0.0,
+          "hurdle_fail_rate": 0.44,
+          "clean_clear_rate": 0.7667,
+          "legacy_jump_clear_rate": 0.7633,
+          "physical_jump_landed_rate": 0.56,
+          "verified_airborne_clear_rate": 0.5133,
+          "verified_given_clean": 0.6696,
+          "hurdle_contact_rate": 0.1367,
+          "hurdle_knockdown_rate": 0.0133,
+          "hurdle_bypass_rate": 0.0,
+          "per_hurdle_metrics": [
+            {
+              "hurdle_index": 1,
+              "position_x_m": 5.0,
+              "reached_count": 100,
+              "clean_count": 94,
+              "verified_count": 84,
+              "contact_count": 5,
+              "bypass_count": 0,
+              "clean_given_reached": 0.94,
+              "verified_given_reached": 0.84,
+              "verified_given_clean": 0.8936
+            },
+            {
+              "hurdle_index": 2,
+              "position_x_m": 8.6,
+              "reached_count": 94,
+              "clean_count": 80,
+              "verified_count": 42,
+              "contact_count": 13,
+              "bypass_count": 0,
+              "clean_given_reached": 0.8511,
+              "verified_given_reached": 0.4468,
+              "verified_given_clean": 0.525
+            },
+            {
+              "hurdle_index": 3,
+              "position_x_m": 12.1,
+              "reached_count": 80,
+              "clean_count": 56,
+              "verified_count": 28,
+              "contact_count": 23,
+              "bypass_count": 0,
+              "clean_given_reached": 0.7,
+              "verified_given_reached": 0.35,
+              "verified_given_clean": 0.5
+            }
+          ],
+          "verified_pattern_counts": {
+            "000": 12,
+            "001": 1,
+            "010": 2,
+            "011": 1,
+            "100": 32,
+            "101": 13,
+            "110": 26,
+            "111": 13
+          }
+        },
+        "geometric_pass": {
+          "num_trials": 100,
+          "hurdle_positions": [
+            5.0,
+            8.6,
+            12.1
+          ],
+          "goal_success_rate": 0.54,
+          "all_clean_finish_rate": 0.54,
+          "all_verified_finish_rate": 0.14,
+          "any_bypass_episode_rate": 0.0,
+          "physical_fall_rate": 0.0,
+          "out_of_lane_rate": 0.0,
+          "hurdle_fail_rate": 0.46,
+          "clean_clear_rate": 0.7567,
+          "legacy_jump_clear_rate": 0.7467,
+          "physical_jump_landed_rate": 0.5833,
+          "verified_airborne_clear_rate": 0.5233,
+          "verified_given_clean": 0.6916,
+          "hurdle_contact_rate": 0.15,
+          "hurdle_knockdown_rate": 0.0133,
+          "hurdle_bypass_rate": 0.0,
+          "per_hurdle_metrics": [
+            {
+              "hurdle_index": 1,
+              "position_x_m": 5.0,
+              "reached_count": 100,
+              "clean_count": 94,
+              "verified_count": 84,
+              "contact_count": 5,
+              "bypass_count": 0,
+              "clean_given_reached": 0.94,
+              "verified_given_reached": 0.84,
+              "verified_given_clean": 0.8936
+            },
+            {
+              "hurdle_index": 2,
+              "position_x_m": 8.6,
+              "reached_count": 94,
+              "clean_count": 79,
+              "verified_count": 40,
+              "contact_count": 15,
+              "bypass_count": 0,
+              "clean_given_reached": 0.8404,
+              "verified_given_reached": 0.4255,
+              "verified_given_clean": 0.5063
+            },
+            {
+              "hurdle_index": 3,
+              "position_x_m": 12.1,
+              "reached_count": 79,
+              "clean_count": 54,
+              "verified_count": 33,
+              "contact_count": 25,
+              "bypass_count": 0,
+              "clean_given_reached": 0.6835,
+              "verified_given_reached": 0.4177,
+              "verified_given_clean": 0.6111
+            }
+          ],
+          "verified_pattern_counts": {
+            "000": 12,
+            "001": 3,
+            "010": 1,
+            "011": 0,
+            "100": 29,
+            "101": 16,
+            "110": 25,
+            "111": 14
+          }
+        }
+      },
+      "m1r_best": {
+        "clean_confirm": {
+          "num_trials": 100,
+          "hurdle_positions": [
+            5.0,
+            8.6,
+            12.1
+          ],
+          "goal_success_rate": 0.47,
+          "all_clean_finish_rate": 0.47,
+          "all_verified_finish_rate": 0.14,
+          "any_bypass_episode_rate": 0.0,
+          "physical_fall_rate": 0.01,
+          "out_of_lane_rate": 0.0,
+          "hurdle_fail_rate": 0.52,
+          "clean_clear_rate": 0.6733,
+          "legacy_jump_clear_rate": 0.6633,
+          "physical_jump_landed_rate": 0.5533,
+          "verified_airborne_clear_rate": 0.48,
+          "verified_given_clean": 0.7129,
+          "hurdle_contact_rate": 0.17,
+          "hurdle_knockdown_rate": 0.02,
+          "hurdle_bypass_rate": 0.0,
+          "per_hurdle_metrics": [
+            {
+              "hurdle_index": 1,
+              "position_x_m": 5.0,
+              "reached_count": 100,
+              "clean_count": 91,
+              "verified_count": 83,
+              "contact_count": 9,
+              "bypass_count": 0,
+              "clean_given_reached": 0.91,
+              "verified_given_reached": 0.83,
+              "verified_given_clean": 0.9121
+            },
+            {
+              "hurdle_index": 2,
+              "position_x_m": 8.6,
+              "reached_count": 90,
+              "clean_count": 64,
+              "verified_count": 33,
+              "contact_count": 25,
+              "bypass_count": 0,
+              "clean_given_reached": 0.7111,
+              "verified_given_reached": 0.3667,
+              "verified_given_clean": 0.5156
+            },
+            {
+              "hurdle_index": 3,
+              "position_x_m": 12.1,
+              "reached_count": 64,
+              "clean_count": 47,
+              "verified_count": 28,
+              "contact_count": 17,
+              "bypass_count": 0,
+              "clean_given_reached": 0.7344,
+              "verified_given_reached": 0.4375,
+              "verified_given_clean": 0.5957
+            }
+          ],
+          "verified_pattern_counts": {
+            "000": 12,
+            "001": 1,
+            "010": 3,
+            "011": 1,
+            "100": 42,
+            "101": 12,
+            "110": 15,
+            "111": 14
+          }
+        },
+        "geometric_pass": {
+          "num_trials": 100,
+          "hurdle_positions": [
+            5.0,
+            8.6,
+            12.1
+          ],
+          "goal_success_rate": 0.45,
+          "all_clean_finish_rate": 0.45,
+          "all_verified_finish_rate": 0.16,
+          "any_bypass_episode_rate": 0.0,
+          "physical_fall_rate": 0.01,
+          "out_of_lane_rate": 0.0,
+          "hurdle_fail_rate": 0.54,
+          "clean_clear_rate": 0.72,
+          "legacy_jump_clear_rate": 0.7067,
+          "physical_jump_landed_rate": 0.62,
+          "verified_airborne_clear_rate": 0.5367,
+          "verified_given_clean": 0.7454,
+          "hurdle_contact_rate": 0.18,
+          "hurdle_knockdown_rate": 0.0167,
+          "hurdle_bypass_rate": 0.0,
+          "per_hurdle_metrics": [
+            {
+              "hurdle_index": 1,
+              "position_x_m": 5.0,
+              "reached_count": 100,
+              "clean_count": 91,
+              "verified_count": 83,
+              "contact_count": 9,
+              "bypass_count": 0,
+              "clean_given_reached": 0.91,
+              "verified_given_reached": 0.83,
+              "verified_given_clean": 0.9121
+            },
+            {
+              "hurdle_index": 2,
+              "position_x_m": 8.6,
+              "reached_count": 91,
+              "clean_count": 79,
+              "verified_count": 46,
+              "contact_count": 12,
+              "bypass_count": 0,
+              "clean_given_reached": 0.8681,
+              "verified_given_reached": 0.5055,
+              "verified_given_clean": 0.5823
+            },
+            {
+              "hurdle_index": 3,
+              "position_x_m": 12.1,
+              "reached_count": 79,
+              "clean_count": 46,
+              "verified_count": 32,
+              "contact_count": 33,
+              "bypass_count": 0,
+              "clean_given_reached": 0.5823,
+              "verified_given_reached": 0.4051,
+              "verified_given_clean": 0.6957
+            }
+          ],
+          "verified_pattern_counts": {
+            "000": 12,
+            "001": 4,
+            "010": 1,
+            "011": 0,
+            "100": 27,
+            "101": 11,
+            "110": 28,
+            "111": 17
+          }
+        }
+      }
+    },
+    "G09": {
+      "m1r": {
+        "clean_confirm": {
+          "num_trials": 100,
+          "hurdle_positions": [
+            5.0,
+            8.6,
+            12.2
+          ],
+          "goal_success_rate": 0.62,
+          "all_clean_finish_rate": 0.62,
+          "all_verified_finish_rate": 0.15,
+          "any_bypass_episode_rate": 0.0,
+          "physical_fall_rate": 0.0,
+          "out_of_lane_rate": 0.0,
+          "hurdle_fail_rate": 0.38,
+          "clean_clear_rate": 0.7867,
+          "legacy_jump_clear_rate": 0.7833,
+          "physical_jump_landed_rate": 0.55,
+          "verified_airborne_clear_rate": 0.5033,
+          "verified_given_clean": 0.6398,
+          "hurdle_contact_rate": 0.1167,
+          "hurdle_knockdown_rate": 0.0067,
+          "hurdle_bypass_rate": 0.0,
+          "per_hurdle_metrics": [
+            {
+              "hurdle_index": 1,
+              "position_x_m": 5.0,
+              "reached_count": 100,
+              "clean_count": 94,
+              "verified_count": 84,
+              "contact_count": 5,
+              "bypass_count": 0,
+              "clean_given_reached": 0.94,
+              "verified_given_reached": 0.84,
+              "verified_given_clean": 0.8936
+            },
+            {
+              "hurdle_index": 2,
+              "position_x_m": 8.6,
+              "reached_count": 94,
+              "clean_count": 80,
+              "verified_count": 42,
+              "contact_count": 13,
+              "bypass_count": 0,
+              "clean_given_reached": 0.8511,
+              "verified_given_reached": 0.4468,
+              "verified_given_clean": 0.525
+            },
+            {
+              "hurdle_index": 3,
+              "position_x_m": 12.2,
+              "reached_count": 80,
+              "clean_count": 62,
+              "verified_count": 25,
+              "contact_count": 17,
+              "bypass_count": 0,
+              "clean_given_reached": 0.775,
+              "verified_given_reached": 0.3125,
+              "verified_given_clean": 0.4032
+            }
+          ],
+          "verified_pattern_counts": {
+            "000": 12,
+            "001": 1,
+            "010": 3,
+            "011": 0,
+            "100": 36,
+            "101": 9,
+            "110": 24,
+            "111": 15
+          }
+        },
+        "geometric_pass": {
+          "num_trials": 100,
+          "hurdle_positions": [
+            5.0,
+            8.6,
+            12.2
+          ],
+          "goal_success_rate": 0.66,
+          "all_clean_finish_rate": 0.66,
+          "all_verified_finish_rate": 0.22,
+          "any_bypass_episode_rate": 0.0,
+          "physical_fall_rate": 0.02,
+          "out_of_lane_rate": 0.0,
+          "hurdle_fail_rate": 0.32,
+          "clean_clear_rate": 0.8033,
+          "legacy_jump_clear_rate": 0.79,
+          "physical_jump_landed_rate": 0.56,
+          "verified_airborne_clear_rate": 0.52,
+          "verified_given_clean": 0.6473,
+          "hurdle_contact_rate": 0.1,
+          "hurdle_knockdown_rate": 0.0067,
+          "hurdle_bypass_rate": 0.0,
+          "per_hurdle_metrics": [
+            {
+              "hurdle_index": 1,
+              "position_x_m": 5.0,
+              "reached_count": 100,
+              "clean_count": 94,
+              "verified_count": 84,
+              "contact_count": 5,
+              "bypass_count": 0,
+              "clean_given_reached": 0.94,
+              "verified_given_reached": 0.84,
+              "verified_given_clean": 0.8936
+            },
+            {
+              "hurdle_index": 2,
+              "position_x_m": 8.6,
+              "reached_count": 94,
+              "clean_count": 79,
+              "verified_count": 40,
+              "contact_count": 15,
+              "bypass_count": 0,
+              "clean_given_reached": 0.8404,
+              "verified_given_reached": 0.4255,
+              "verified_given_clean": 0.5063
+            },
+            {
+              "hurdle_index": 3,
+              "position_x_m": 12.2,
+              "reached_count": 79,
+              "clean_count": 68,
+              "verified_count": 32,
+              "contact_count": 10,
+              "bypass_count": 0,
+              "clean_given_reached": 0.8608,
+              "verified_given_reached": 0.4051,
+              "verified_given_clean": 0.4706
+            }
+          ],
+          "verified_pattern_counts": {
+            "000": 14,
+            "001": 1,
+            "010": 0,
+            "011": 1,
+            "100": 39,
+            "101": 6,
+            "110": 15,
+            "111": 24
+          }
+        }
+      },
+      "m1r_best": {
+        "clean_confirm": {
+          "num_trials": 100,
+          "hurdle_positions": [
+            5.0,
+            8.6,
+            12.2
+          ],
+          "goal_success_rate": 0.47,
+          "all_clean_finish_rate": 0.47,
+          "all_verified_finish_rate": 0.14,
+          "any_bypass_episode_rate": 0.0,
+          "physical_fall_rate": 0.01,
+          "out_of_lane_rate": 0.0,
+          "hurdle_fail_rate": 0.52,
+          "clean_clear_rate": 0.6733,
+          "legacy_jump_clear_rate": 0.6567,
+          "physical_jump_landed_rate": 0.53,
+          "verified_airborne_clear_rate": 0.4633,
+          "verified_given_clean": 0.6881,
+          "hurdle_contact_rate": 0.17,
+          "hurdle_knockdown_rate": 0.02,
+          "hurdle_bypass_rate": 0.0,
+          "per_hurdle_metrics": [
+            {
+              "hurdle_index": 1,
+              "position_x_m": 5.0,
+              "reached_count": 100,
+              "clean_count": 91,
+              "verified_count": 83,
+              "contact_count": 9,
+              "bypass_count": 0,
+              "clean_given_reached": 0.91,
+              "verified_given_reached": 0.83,
+              "verified_given_clean": 0.9121
+            },
+            {
+              "hurdle_index": 2,
+              "position_x_m": 8.6,
+              "reached_count": 90,
+              "clean_count": 64,
+              "verified_count": 33,
+              "contact_count": 25,
+              "bypass_count": 0,
+              "clean_given_reached": 0.7111,
+              "verified_given_reached": 0.3667,
+              "verified_given_clean": 0.5156
+            },
+            {
+              "hurdle_index": 3,
+              "position_x_m": 12.2,
+              "reached_count": 64,
+              "clean_count": 47,
+              "verified_count": 23,
+              "contact_count": 17,
+              "bypass_count": 0,
+              "clean_given_reached": 0.7344,
+              "verified_given_reached": 0.3594,
+              "verified_given_clean": 0.4894
+            }
+          ],
+          "verified_pattern_counts": {
+            "000": 12,
+            "001": 1,
+            "010": 3,
+            "011": 1,
+            "100": 47,
+            "101": 7,
+            "110": 15,
+            "111": 14
+          }
+        },
+        "geometric_pass": {
+          "num_trials": 100,
+          "hurdle_positions": [
+            5.0,
+            8.6,
+            12.2
+          ],
+          "goal_success_rate": 0.69,
+          "all_clean_finish_rate": 0.69,
+          "all_verified_finish_rate": 0.32,
+          "any_bypass_episode_rate": 0.0,
+          "physical_fall_rate": 0.01,
+          "out_of_lane_rate": 0.0,
+          "hurdle_fail_rate": 0.3,
+          "clean_clear_rate": 0.8,
+          "legacy_jump_clear_rate": 0.7833,
+          "physical_jump_landed_rate": 0.6133,
+          "verified_airborne_clear_rate": 0.56,
+          "verified_given_clean": 0.7,
+          "hurdle_contact_rate": 0.1,
+          "hurdle_knockdown_rate": 0.0067,
+          "hurdle_bypass_rate": 0.0,
+          "per_hurdle_metrics": [
+            {
+              "hurdle_index": 1,
+              "position_x_m": 5.0,
+              "reached_count": 100,
+              "clean_count": 91,
+              "verified_count": 83,
+              "contact_count": 9,
+              "bypass_count": 0,
+              "clean_given_reached": 0.91,
+              "verified_given_reached": 0.83,
+              "verified_given_clean": 0.9121
+            },
+            {
+              "hurdle_index": 2,
+              "position_x_m": 8.6,
+              "reached_count": 91,
+              "clean_count": 79,
+              "verified_count": 46,
+              "contact_count": 12,
+              "bypass_count": 0,
+              "clean_given_reached": 0.8681,
+              "verified_given_reached": 0.5055,
+              "verified_given_clean": 0.5823
+            },
+            {
+              "hurdle_index": 3,
+              "position_x_m": 12.2,
+              "reached_count": 79,
+              "clean_count": 70,
+              "verified_count": 39,
+              "contact_count": 9,
+              "bypass_count": 0,
+              "clean_given_reached": 0.8861,
+              "verified_given_reached": 0.4937,
+              "verified_given_clean": 0.5571
+            }
+          ],
+          "verified_pattern_counts": {
+            "000": 15,
+            "001": 1,
+            "010": 1,
+            "011": 0,
+            "100": 33,
+            "101": 5,
+            "110": 12,
+            "111": 33
+          }
+        }
+      }
+    }
+  }
+}
