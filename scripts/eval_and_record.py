@@ -346,6 +346,12 @@ def main() -> None:
     total_hurdles_knocked = 0
     total_hurdles_bypassed = 0
     knocked_per_episode: List[int] = []
+    per_h_reached = [0] * num_hurdles
+    per_h_clean = [0] * num_hurdles
+    per_h_verified = [0] * num_hurdles
+    per_h_contact = [0] * num_hurdles
+    per_h_bypass = [0] * num_hurdles
+    verified_pattern_counts: Dict[str, int] = {f"{k:03b}": 0 for k in range(8)} if num_hurdles == 3 else {}
 
     ep_global_idx = 0
     remaining = num_episodes
@@ -395,6 +401,22 @@ def main() -> None:
         snap_contacted = torch.zeros(batch_envs, device=dev, dtype=torch.long)
         snap_knocked = torch.zeros(batch_envs, device=dev, dtype=torch.long)
         snap_bypassed = torch.zeros(batch_envs, device=dev, dtype=torch.long)
+        ep_h_reached = torch.zeros((batch_envs, num_hurdles), device=dev, dtype=torch.bool) if num_hurdles > 0 else None
+        snap_h_reached = (
+            torch.zeros((batch_envs, num_hurdles), device=dev, dtype=torch.bool) if num_hurdles > 0 else None
+        )
+        snap_h_clean = (
+            torch.zeros((batch_envs, num_hurdles), device=dev, dtype=torch.bool) if num_hurdles > 0 else None
+        )
+        snap_h_verified = (
+            torch.zeros((batch_envs, num_hurdles), device=dev, dtype=torch.bool) if num_hurdles > 0 else None
+        )
+        snap_h_contact = (
+            torch.zeros((batch_envs, num_hurdles), device=dev, dtype=torch.bool) if num_hurdles > 0 else None
+        )
+        snap_h_bypass = (
+            torch.zeros((batch_envs, num_hurdles), device=dev, dtype=torch.bool) if num_hurdles > 0 else None
+        )
 
         with torch.no_grad():
             for step_idx in range(max_steps):
@@ -415,6 +437,9 @@ def main() -> None:
                 ep_abs_head_sum += torch.abs(eval_env.base_yaw) * (180.0 / math.pi) * act_f
                 ep_torque_sum += torch.linalg.norm(eval_env.torques, dim=1) * act_f
                 ep_max_z = torch.where(active_mask, torch.maximum(ep_max_z, eval_env.base_pos[:, 2]), ep_max_z)
+                if num_hurdles > 0 and ep_h_reached is not None:
+                    dx_all = eval_env.hurdle_initial_x - eval_env.base_pos[:, 0:1]
+                    ep_h_reached |= active_mask.unsqueeze(1) & (dx_all <= 0.80)
 
                 just_done = active_mask & (dones | (step_idx == max_steps - 1))
                 if bool(just_done.any().item()):
@@ -469,6 +494,17 @@ def main() -> None:
                         snap_contacted = torch.where(just_done, eval_env.hurdle_contacted.sum(dim=1), snap_contacted)
                         snap_knocked = torch.where(just_done, eval_env.hurdle_knocked.sum(dim=1), snap_knocked)
                         snap_bypassed = torch.where(just_done, eval_env.hurdle_bypassed.sum(dim=1), snap_bypassed)
+                        jd2 = just_done.unsqueeze(1)
+                        if ep_h_reached is not None and snap_h_reached is not None:
+                            snap_h_reached = torch.where(jd2, ep_h_reached, snap_h_reached)
+                        if snap_h_clean is not None:
+                            snap_h_clean = torch.where(jd2, h_clean, snap_h_clean)
+                        if snap_h_verified is not None:
+                            snap_h_verified = torch.where(jd2, h_ver, snap_h_verified)
+                        if snap_h_contact is not None:
+                            snap_h_contact = torch.where(jd2, eval_env.hurdle_contacted, snap_h_contact)
+                        if snap_h_bypass is not None:
+                            snap_h_bypass = torch.where(jd2, eval_env.hurdle_bypassed, snap_h_bypass)
                     active_mask = active_mask & (~just_done)
 
         # Aggregate per-episode statistics (equal weight per episode)
@@ -574,6 +610,22 @@ def main() -> None:
                 total_hurdles_knocked += knocked_i
                 total_hurdles_bypassed += int(snap_bypassed[i].item())
                 knocked_per_episode.append(knocked_i)
+                if (
+                    snap_h_reached is not None
+                    and snap_h_clean is not None
+                    and snap_h_verified is not None
+                    and snap_h_contact is not None
+                    and snap_h_bypass is not None
+                ):
+                    for h_idx in range(num_hurdles):
+                        per_h_reached[h_idx] += int(snap_h_reached[i, h_idx].item())
+                        per_h_clean[h_idx] += int(snap_h_clean[i, h_idx].item())
+                        per_h_verified[h_idx] += int(snap_h_verified[i, h_idx].item())
+                        per_h_contact[h_idx] += int(snap_h_contact[i, h_idx].item())
+                        per_h_bypass[h_idx] += int(snap_h_bypass[i, h_idx].item())
+                    if num_hurdles == 3:
+                        pat = "".join("1" if bool(snap_h_verified[i, h_idx].item()) else "0" for h_idx in range(3))
+                        verified_pattern_counts[pat] = verified_pattern_counts.get(pat, 0) + 1
             else:
                 knocked_per_episode.append(0)
 
@@ -719,6 +771,25 @@ def main() -> None:
         "num_episodes": num_episodes,
     }
 
+    per_hurdle_metrics: List[Dict[str, Any]] = []
+    for h_idx in range(num_hurdles):
+        rc = per_h_reached[h_idx]
+        cc = per_h_clean[h_idx]
+        vc = per_h_verified[h_idx]
+        per_hurdle_metrics.append(
+            {
+                "hurdle_index": h_idx + 1,
+                "reached_count": rc,
+                "clean_count": cc,
+                "verified_count": vc,
+                "contact_count": per_h_contact[h_idx],
+                "bypass_count": per_h_bypass[h_idx],
+                "clean_given_reached": round(cc / rc, 4) if rc > 0 else None,
+                "verified_given_reached": round(vc / rc, 4) if rc > 0 else None,
+                "verified_given_clean": round(vc / cc, 4) if cc > 0 else None,
+            }
+        )
+
     summary = {
         "run_id": args.run_id,
         "stage": stage,
@@ -730,6 +801,8 @@ def main() -> None:
         "evaluation_distribution": evaluation_distribution,
         "reward_weights": cfg.get("reward_weights", {}),
         "metrics": metrics,
+        "per_hurdle_metrics": per_hurdle_metrics,
+        "verified_pattern_counts": verified_pattern_counts,
         "failure_summary": failure_summary,
         "failure_episodes": failure_episodes,
     }

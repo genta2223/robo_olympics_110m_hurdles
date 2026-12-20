@@ -33,7 +33,7 @@ class TestPublishAuditBundle(unittest.TestCase):
         )
 
     def test_collect_and_publish_orphan_bundle_to_bare_remote(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="test_pub_") as tmp:
+        with tempfile.TemporaryDirectory(prefix="test_pub_", ignore_cleanup_errors=True) as tmp:
             bare_remote = os.path.join(tmp, "remote.git")
             work_repo = os.path.join(tmp, "repo")
             runs_dir = os.path.join(tmp, "drive", "runs")

@@ -324,7 +324,7 @@ def publish_orphan_bundle(
     git_user_name = _git_output(repo_dir, ["config", "user.name"])
     git_user_email = _git_output(repo_dir, ["config", "user.email"])
 
-    with tempfile.TemporaryDirectory(prefix="audit_bundle_") as tmp_dir:
+    with tempfile.TemporaryDirectory(prefix="audit_bundle_", ignore_cleanup_errors=True) as tmp_dir:
         latest_dir = os.path.join(tmp_dir, "latest")
         os.makedirs(latest_dir, exist_ok=True)
 

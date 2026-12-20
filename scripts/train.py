@@ -351,6 +351,7 @@ def main() -> None:
     train_randomize_reset = bool(train_section.get("randomize_reset", False))
     train_use_position_mixture = bool(train_section.get("use_position_mixture", False))
     train_init_at_random_ep_len = bool(train_section.get("init_at_random_ep_len", True))
+    train_best_warmup_iters = int(train_section.get("best_warmup_iters", 10))
 
     backend = gs.gpu if device.startswith("cuda") and torch.cuda.is_available() else gs.cpu
     gs.init(backend=backend, logging_level="warning")
@@ -377,7 +378,7 @@ def main() -> None:
         min_noise_std=float(ppo_cfg.get("min_noise_std", 0.10)),
         max_noise_std=float(ppo_cfg.get("max_noise_std", 0.80)),
         curriculum_cfg=cfg.get("curriculum", {}),
-        best_warmup_iters=25,
+        best_warmup_iters=train_best_warmup_iters,
     )
 
     parent_checkpoint = None
@@ -409,6 +410,7 @@ def main() -> None:
         "train_randomize_reset": train_randomize_reset,
         "train_use_position_mixture": train_use_position_mixture,
         "train_init_at_random_ep_len": train_init_at_random_ep_len,
+        "train_best_warmup_iters": train_best_warmup_iters,
         "num_obs": env.num_obs,
     }
     with open(os.path.join(output_dir, "run_metadata.json"), "w", encoding="utf-8") as f:
