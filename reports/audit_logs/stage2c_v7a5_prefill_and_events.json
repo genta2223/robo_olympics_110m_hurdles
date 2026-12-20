@@ -1,0 +1,298 @@
+{
+  "a5c": {
+    "run_id": "stage2c_v7a5c_prefill_control_0100_20261220_182728",
+    "physical_prefill_stats": {
+      "enabled": true,
+      "steps": 512,
+      "reset_seed": 22051,
+      "deterministic_policy": true,
+      "num_envs": 2048,
+      "zone_counts": {
+        "before_h1": 890,
+        "between_h1_h2": 457,
+        "between_h2_h3": 415,
+        "beyond_h3": 286
+      },
+      "base_x_min": -0.4516,
+      "base_x_mean": 6.3887,
+      "base_x_std": 4.4729,
+      "base_x_max": 15.2037,
+      "episode_length_mean": 230.75
+    },
+    "first_5_iters_events": [
+      {
+        "iteration": 3361,
+        "session_iteration": 1,
+        "mean_reward": 144.2404,
+        "mean_clean_clear_rate": 0.2632,
+        "event_counts": {
+          "clean_per_hurdle": [
+            137,
+            132,
+            100
+          ],
+          "legacy_per_hurdle": [
+            135,
+            128,
+            99
+          ],
+          "verified_per_hurdle": [
+            27,
+            46,
+            43
+          ],
+          "finish_bonus_count": 11,
+          "safe_airborne_quality_sum": 124.8326
+        }
+      },
+      {
+        "iteration": 3362,
+        "session_iteration": 2,
+        "mean_reward": 173.6043,
+        "mean_clean_clear_rate": 0.5097,
+        "event_counts": {
+          "clean_per_hurdle": [
+            147,
+            100,
+            93
+          ],
+          "legacy_per_hurdle": [
+            145,
+            98,
+            91
+          ],
+          "verified_per_hurdle": [
+            42,
+            41,
+            27
+          ],
+          "finish_bonus_count": 86,
+          "safe_airborne_quality_sum": 115.9761
+        }
+      },
+      {
+        "iteration": 3363,
+        "session_iteration": 3,
+        "mean_reward": 173.6089,
+        "mean_clean_clear_rate": 0.531,
+        "event_counts": {
+          "clean_per_hurdle": [
+            126,
+            102,
+            85
+          ],
+          "legacy_per_hurdle": [
+            117,
+            96,
+            82
+          ],
+          "verified_per_hurdle": [
+            36,
+            31,
+            28
+          ],
+          "finish_bonus_count": 87,
+          "safe_airborne_quality_sum": 106.7668
+        }
+      },
+      {
+        "iteration": 3364,
+        "session_iteration": 4,
+        "mean_reward": 173.3726,
+        "mean_clean_clear_rate": 0.5366,
+        "event_counts": {
+          "clean_per_hurdle": [
+            151,
+            96,
+            81
+          ],
+          "legacy_per_hurdle": [
+            141,
+            93,
+            74
+          ],
+          "verified_per_hurdle": [
+            45,
+            35,
+            34
+          ],
+          "finish_bonus_count": 90,
+          "safe_airborne_quality_sum": 119.0157
+        }
+      },
+      {
+        "iteration": 3365,
+        "session_iteration": 5,
+        "mean_reward": 171.017,
+        "mean_clean_clear_rate": 0.5324,
+        "event_counts": {
+          "clean_per_hurdle": [
+            134,
+            127,
+            91
+          ],
+          "legacy_per_hurdle": [
+            130,
+            121,
+            89
+          ],
+          "verified_per_hurdle": [
+            53,
+            40,
+            41
+          ],
+          "finish_bonus_count": 95,
+          "safe_airborne_quality_sum": 135.9702
+        }
+      }
+    ]
+  },
+  "a5q": {
+    "run_id": "stage2c_v7a5q_safe_airborne_0100_20261220_182728",
+    "physical_prefill_stats": {
+      "enabled": true,
+      "steps": 512,
+      "reset_seed": 22051,
+      "deterministic_policy": true,
+      "num_envs": 2048,
+      "zone_counts": {
+        "before_h1": 890,
+        "between_h1_h2": 457,
+        "between_h2_h3": 415,
+        "beyond_h3": 286
+      },
+      "base_x_min": -0.4516,
+      "base_x_mean": 6.3887,
+      "base_x_std": 4.4729,
+      "base_x_max": 15.2037,
+      "episode_length_mean": 230.75
+    },
+    "first_5_iters_events": [
+      {
+        "iteration": 3361,
+        "session_iteration": 1,
+        "mean_reward": 144.8548,
+        "mean_clean_clear_rate": 0.2632,
+        "event_counts": {
+          "clean_per_hurdle": [
+            137,
+            132,
+            100
+          ],
+          "legacy_per_hurdle": [
+            135,
+            128,
+            99
+          ],
+          "verified_per_hurdle": [
+            27,
+            46,
+            43
+          ],
+          "finish_bonus_count": 11,
+          "safe_airborne_quality_sum": 124.8326
+        }
+      },
+      {
+        "iteration": 3362,
+        "session_iteration": 2,
+        "mean_reward": 174.2893,
+        "mean_clean_clear_rate": 0.5072,
+        "event_counts": {
+          "clean_per_hurdle": [
+            147,
+            100,
+            93
+          ],
+          "legacy_per_hurdle": [
+            145,
+            98,
+            91
+          ],
+          "verified_per_hurdle": [
+            42,
+            41,
+            27
+          ],
+          "finish_bonus_count": 86,
+          "safe_airborne_quality_sum": 115.9755
+        }
+      },
+      {
+        "iteration": 3363,
+        "session_iteration": 3,
+        "mean_reward": 174.7988,
+        "mean_clean_clear_rate": 0.5323,
+        "event_counts": {
+          "clean_per_hurdle": [
+            126,
+            102,
+            84
+          ],
+          "legacy_per_hurdle": [
+            117,
+            96,
+            81
+          ],
+          "verified_per_hurdle": [
+            36,
+            31,
+            27
+          ],
+          "finish_bonus_count": 88,
+          "safe_airborne_quality_sum": 105.791
+        }
+      },
+      {
+        "iteration": 3364,
+        "session_iteration": 4,
+        "mean_reward": 174.4781,
+        "mean_clean_clear_rate": 0.5349,
+        "event_counts": {
+          "clean_per_hurdle": [
+            154,
+            96,
+            81
+          ],
+          "legacy_per_hurdle": [
+            144,
+            93,
+            73
+          ],
+          "verified_per_hurdle": [
+            51,
+            33,
+            33
+          ],
+          "finish_bonus_count": 87,
+          "safe_airborne_quality_sum": 122.7809
+        }
+      },
+      {
+        "iteration": 3365,
+        "session_iteration": 5,
+        "mean_reward": 173.1653,
+        "mean_clean_clear_rate": 0.5379,
+        "event_counts": {
+          "clean_per_hurdle": [
+            134,
+            123,
+            90
+          ],
+          "legacy_per_hurdle": [
+            132,
+            118,
+            86
+          ],
+          "verified_per_hurdle": [
+            55,
+            32,
+            33
+          ],
+          "finish_bonus_count": 97,
+          "safe_airborne_quality_sum": 126.9
+        }
+      }
+    ]
+  }
+}
