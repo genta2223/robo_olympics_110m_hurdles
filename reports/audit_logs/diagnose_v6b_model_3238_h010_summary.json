@@ -1,0 +1,35 @@
+{
+  "checkpoint": "model_3238.pt",
+  "checkpoint_path": "/content/drive/MyDrive/PAI2_Hurdles/runs/stage2b_v6b_airborne_0100_20261220_000242/model_3238.pt",
+  "config": "configs/stage2b_v6b_airborne_0100.yaml",
+  "diagnostic_height_m": 0.1,
+  "num_trials_per_condition": 100,
+  "E01_position_sweep": [
+    {"physical_x_m": 4.70, "clean_clear_rate": 0.28, "jump_clear_rate": 0.27, "hurdle_contact_rate": 0.72, "hurdle_knockdown_rate": 0.14, "y_pre_count": 100, "neg_y_pre_rate": 1.00, "mean_y_pre_m": -0.1107, "mean_relative_failure_x_m": -0.1712},
+    {"physical_x_m": 4.75, "clean_clear_rate": 0.56, "jump_clear_rate": 0.55, "hurdle_contact_rate": 0.43, "hurdle_knockdown_rate": 0.05, "y_pre_count": 100, "neg_y_pre_rate": 1.00, "mean_y_pre_m": -0.1079, "mean_relative_failure_x_m": 0.0636},
+    {"physical_x_m": 4.80, "clean_clear_rate": 0.85, "jump_clear_rate": 0.74, "hurdle_contact_rate": 0.11, "hurdle_knockdown_rate": 0.01, "y_pre_count": 100, "neg_y_pre_rate": 1.00, "mean_y_pre_m": -0.1083, "mean_relative_failure_x_m": 0.5685},
+    {"physical_x_m": 4.85, "clean_clear_rate": 0.96, "jump_clear_rate": 0.52, "hurdle_contact_rate": 0.02, "hurdle_knockdown_rate": 0.00, "y_pre_count": 100, "neg_y_pre_rate": 0.99, "mean_y_pre_m": -0.1055, "mean_relative_failure_x_m": 0.4476},
+    {"physical_x_m": 4.90, "clean_clear_rate": 0.98, "jump_clear_rate": 0.14, "hurdle_contact_rate": 0.02, "hurdle_knockdown_rate": 0.00, "y_pre_count": 100, "neg_y_pre_rate": 1.00, "mean_y_pre_m": -0.1136, "mean_relative_failure_x_m": 0.0731},
+    {"physical_x_m": 4.95, "clean_clear_rate": 0.98, "jump_clear_rate": 0.01, "hurdle_contact_rate": 0.02, "hurdle_knockdown_rate": 0.00, "y_pre_count": 100, "neg_y_pre_rate": 1.00, "mean_y_pre_m": -0.1116, "mean_relative_failure_x_m": -0.0585},
+    {"physical_x_m": 5.00, "clean_clear_rate": 0.83, "jump_clear_rate": 0.00, "hurdle_contact_rate": 0.17, "hurdle_knockdown_rate": 0.01, "y_pre_count": 100, "neg_y_pre_rate": 1.00, "mean_y_pre_m": -0.1098, "mean_relative_failure_x_m": -0.0716},
+    {"physical_x_m": 5.05, "clean_clear_rate": 0.62, "jump_clear_rate": 0.00, "hurdle_contact_rate": 0.38, "hurdle_knockdown_rate": 0.02, "y_pre_count": 100, "neg_y_pre_rate": 1.00, "mean_y_pre_m": -0.1110, "mean_relative_failure_x_m": -0.1156},
+    {"physical_x_m": 5.10, "clean_clear_rate": 0.13, "jump_clear_rate": 0.00, "hurdle_contact_rate": 0.87, "hurdle_knockdown_rate": 0.04, "y_pre_count": 100, "neg_y_pre_rate": 0.99, "mean_y_pre_m": -0.1124, "mean_relative_failure_x_m": -0.1474},
+    {"physical_x_m": 5.15, "clean_clear_rate": 0.03, "jump_clear_rate": 0.03, "hurdle_contact_rate": 0.97, "hurdle_knockdown_rate": 0.07, "y_pre_count": 100, "neg_y_pre_rate": 1.00, "mean_y_pre_m": -0.1101, "mean_relative_failure_x_m": -0.1885},
+    {"physical_x_m": 5.20, "clean_clear_rate": 0.17, "jump_clear_rate": 0.16, "hurdle_contact_rate": 0.83, "hurdle_knockdown_rate": 0.18, "y_pre_count": 100, "neg_y_pre_rate": 1.00, "mean_y_pre_m": -0.1162, "mean_relative_failure_x_m": -0.1642},
+    {"physical_x_m": 5.25, "clean_clear_rate": 0.60, "jump_clear_rate": 0.58, "hurdle_contact_rate": 0.38, "hurdle_knockdown_rate": 0.08, "y_pre_count": 100, "neg_y_pre_rate": 1.00, "mean_y_pre_m": -0.1158, "mean_relative_failure_x_m": 0.1122},
+    {"physical_x_m": 5.30, "clean_clear_rate": 0.84, "jump_clear_rate": 0.75, "hurdle_contact_rate": 0.14, "hurdle_knockdown_rate": 0.01, "y_pre_count": 100, "neg_y_pre_rate": 1.00, "mean_y_pre_m": -0.1096, "mean_relative_failure_x_m": 0.2371}
+  ],
+  "E01_summary": {"paired_seed": 8100, "diagnostic_height_m": 0.1, "equal_position_mean_13": 0.6023, "bottom3_mean_13": 0.11, "position_std_13": 0.3312, "min_clean_rate_13": 0.03, "max_clean_rate_13": 0.98, "position_gap_13": 0.95, "equal_position_mean": 0.6278, "bottom3_mean": 0.1467, "position_std": 0.3606, "min_clean_rate": 0.03, "max_clean_rate": 0.98, "position_gap": 0.95, "weak_two_mean": 0.90, "strong_four_mean": 0.4025},
+  "E02_alignment_2x2": {
+    "D_alignment": -0.045,
+    "cells": {
+      "LL": {"physical_x_m": 4.90, "presented_x_m": 4.90, "clean_clear_rate": 0.98, "jump_clear_rate": 0.14, "hurdle_contact_rate": 0.02},
+      "LR": {"physical_x_m": 4.90, "presented_x_m": 5.10, "clean_clear_rate": 0.99, "jump_clear_rate": 0.05, "hurdle_contact_rate": 0.00},
+      "RL": {"physical_x_m": 5.10, "presented_x_m": 4.90, "clean_clear_rate": 0.21, "jump_clear_rate": 0.00, "hurdle_contact_rate": 0.79},
+      "RR": {"physical_x_m": 5.10, "presented_x_m": 5.10, "clean_clear_rate": 0.13, "jump_clear_rate": 0.00, "hurdle_contact_rate": 0.87}
+    }
+  },
+  "E04_10cm_zeroshot": {"hurdle_height_m": 0.10, "jitter_m": 0.15, "goal_success_rate": 0.72, "clean_clear_rate": 0.72, "jump_clear_rate": 0.10, "hurdle_contact_rate": 0.28, "hurdle_knockdown_rate": 0.01, "physical_fall_rate": 0.00, "y_pre_count": 100, "neg_y_pre_rate": 1.0, "mean_y_pre_m": -0.1134, "mean_relative_failure_x_m": -0.1189},
+  "E07_8cm_jitter_030": {"hurdle_height_m": 0.08, "jitter_m": 0.30, "goal_success_rate": 0.71, "clean_clear_rate": 0.71, "jump_clear_rate": 0.25, "hurdle_contact_rate": 0.29, "hurdle_knockdown_rate": 0.04, "physical_fall_rate": 0.00, "y_pre_count": 100, "neg_y_pre_rate": 1.0, "mean_y_pre_m": -0.1035, "mean_relative_failure_x_m": -0.1443},
+  "E10_10cm_jitter_030": {"hurdle_height_m": 0.10, "jitter_m": 0.30, "goal_success_rate": 0.62, "clean_clear_rate": 0.62, "jump_clear_rate": 0.21, "hurdle_contact_rate": 0.37, "hurdle_knockdown_rate": 0.05, "physical_fall_rate": 0.00, "y_pre_count": 100, "neg_y_pre_rate": 1.0, "mean_y_pre_m": -0.1123, "mean_relative_failure_x_m": -0.0396}
+}

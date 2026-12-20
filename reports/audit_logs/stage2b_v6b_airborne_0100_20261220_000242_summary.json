@@ -1,0 +1,29 @@
+{
+  "run_id": "stage2b_v6b_airborne_0100_20261220_000242",
+  "stage": "stage2b_v6b_airborne_0100",
+  "checkpoint_used": "model_3238.pt",
+  "parent_checkpoint": "/content/drive/MyDrive/PAI2_Hurdles/runs/stage2b_v5_d1_hurdle_0100_20261219_224758/model_3214.pt",
+  "total_iterations": 3238,
+  "eval_episodes": 100,
+  "eval_randomized_reset": true,
+  "evaluation_distribution": {
+    "hurdle_height_m": 0.1,
+    "hurdle_x_jitter_m": 0.3,
+    "nominal_position_probability": 0.2,
+    "num_episodes": 100
+  },
+  "metrics": {
+    "completion_rate": 0.65,
+    "goal_success_rate": 0.65,
+    "clean_clear_rate": 0.65,
+    "jump_clear_rate": 0.20,
+    "hurdle_contact_rate": 0.33,
+    "hurdle_knockdown_rate": 0.03,
+    "physical_fall_rate": 0.0,
+    "finish_time_sec": 8.1246,
+    "steady_state_velocity_mps": 1.5973,
+    "mean_abs_lateral_error_m": 0.1239,
+    "max_base_height_m": 0.4362,
+    "final_action_noise_std": 0.3742
+  }
+}
