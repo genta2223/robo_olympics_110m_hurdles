@@ -265,6 +265,12 @@ def collect_run_artifacts(
     if v7a_sw_hit:
         found["v7a_switch_summary.json"] = v7a_sw_hit
 
+    # Optional V7-A2 12-layout diagnostic JSON
+    a3_lay_fname = "diagnose_v7a2_layouts_19200.json"
+    a3_lay_hit = _find_first([(run_subdir, a3_lay_fname), (inbox_dir, a3_lay_fname), (repo_audit_dir, a3_lay_fname)])
+    if a3_lay_hit:
+        found["v7a2_layouts_19200.json"] = a3_lay_hit
+
     return found
 
 
@@ -304,6 +310,7 @@ def update_main_json_logs(
         "m0r_summary.json": "diagnose_m0r_v6b2_vs_m1_summary.json",
         "v7_d0_d1_summary.json": "diagnose_v7_d0_d1_summary.json",
         "v7a_switch_summary.json": "diagnose_v7a_switch_3361_3348.json",
+        "v7a2_layouts_19200.json": "diagnose_v7a2_layouts_19200.json",
     }
     for key, dest_fname in mapping.items():
         if key not in artifacts:
