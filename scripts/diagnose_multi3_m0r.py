@@ -74,6 +74,8 @@ def _run_multi3_condition(
     snap_h_legacy = torch.zeros((B, H), device=dev, dtype=torch.bool)
     snap_h_phys = torch.zeros((B, H), device=dev, dtype=torch.bool)
     snap_h_verified = torch.zeros((B, H), device=dev, dtype=torch.bool)
+    snap_h_cross_rec = torch.zeros((B, H), device=dev, dtype=torch.bool)
+    snap_h_cross_sup = torch.zeros((B, H), device=dev, dtype=torch.bool)
     snap_h_contact = torch.zeros((B, H), device=dev, dtype=torch.bool)
     snap_h_knock = torch.zeros((B, H), device=dev, dtype=torch.bool)
     snap_h_bypass = torch.zeros((B, H), device=dev, dtype=torch.bool)
@@ -100,6 +102,8 @@ def _run_multi3_condition(
                 snap_h_legacy = torch.where(jd2, env.hurdle_jump_cleared, snap_h_legacy)
                 snap_h_phys = torch.where(jd2, env.hurdle_physical_jump_landed, snap_h_phys)
                 snap_h_verified = torch.where(jd2, env.hurdle_verified_rewarded, snap_h_verified)
+                snap_h_cross_rec = torch.where(jd2, env.hurdle_cross_recorded, snap_h_cross_rec)
+                snap_h_cross_sup = torch.where(jd2, env.hurdle_cross_support, snap_h_cross_sup)
                 snap_h_contact = torch.where(jd2, env.hurdle_contacted, snap_h_contact)
                 snap_h_knock = torch.where(jd2, env.hurdle_knocked, snap_h_knock)
                 snap_h_bypass = torch.where(jd2, env.hurdle_bypassed, snap_h_bypass)
@@ -109,6 +113,12 @@ def _run_multi3_condition(
     total_clean = int(snap_h_clean.sum().item())
     total_ver = int(snap_h_verified.sum().item())
     total_clean_and_ver = int((snap_h_clean & snap_h_verified).sum().item())
+    legacy_only_mask = snap_h_legacy & (~snap_h_verified)
+    legacy_only_count = int(legacy_only_mask.sum().item())
+    legacy_only_cross_rec_count = int((legacy_only_mask & snap_h_cross_rec).sum().item())
+    legacy_only_sup_count = int((legacy_only_mask & snap_h_cross_rec & snap_h_cross_sup).sum().item())
+    goal_count = int(snap_finished.sum().item())
+    all_ver_count = int((snap_finished & snap_h_verified.all(dim=1)).sum().item())
 
     per_hurdle_metrics: List[Dict[str, Any]] = []
     for h_idx in range(H):
@@ -141,7 +151,8 @@ def _run_multi3_condition(
         "hurdle_positions": [float(x) for x in positions],
         "goal_success_rate": round(float(snap_finished.float().mean().item()), 4),
         "all_clean_finish_rate": round(float((snap_finished & snap_h_clean.all(dim=1)).float().mean().item()), 4),
-        "all_verified_finish_rate": round(float((snap_finished & snap_h_verified.all(dim=1)).float().mean().item()), 4),
+        "all_verified_finish_rate": round(all_ver_count / B, 4),
+        "verified_given_goal": round(all_ver_count / goal_count, 4) if goal_count > 0 else None,
         "any_bypass_episode_rate": round(float(snap_h_bypass.any(dim=1).float().mean().item()), 4),
         "physical_fall_rate": round(float(snap_phys_fall.float().mean().item()), 4),
         "out_of_lane_rate": round(float(snap_ool.float().mean().item()), 4),
@@ -151,6 +162,11 @@ def _run_multi3_condition(
         "physical_jump_landed_rate": round(float(snap_h_phys.sum().item()) / total_h, 4),
         "verified_airborne_clear_rate": round(total_ver / total_h, 4),
         "verified_given_clean": round(total_clean_and_ver / total_clean, 4) if total_clean > 0 else None,
+        "legacy_only_count": legacy_only_count,
+        "legacy_only_cross_recorded_count": legacy_only_cross_rec_count,
+        "legacy_only_support_at_cross_rate": (
+            round(legacy_only_sup_count / legacy_only_cross_rec_count, 4) if legacy_only_cross_rec_count > 0 else None
+        ),
         "hurdle_contact_rate": round(float(snap_h_contact.sum().item()) / total_h, 4),
         "hurdle_knockdown_rate": round(float(snap_h_knock.sum().item()) / total_h, 4),
         "hurdle_bypass_rate": round(float(snap_h_bypass.sum().item()) / total_h, 4),

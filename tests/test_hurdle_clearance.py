@@ -298,6 +298,9 @@ def _build_hurdle_test_env(
     env.phys_cycle_steps = torch.zeros((num_envs, num_hurdles), dtype=torch.long)
     env.hurdle_physical_jump_landed = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_verified_rewarded = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
+    env.hurdle_cross_recorded = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
+    env.hurdle_cross_min_z = torch.full((num_envs, num_hurdles), float("nan"), dtype=torch.float32)
+    env.hurdle_cross_support = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_jump_cleared = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_takeoff_rewarded = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_takeoff_active = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
@@ -1164,6 +1167,42 @@ class TestHurdleClearance(unittest.TestCase):
         env_single.use_spacing_sampling = True
         with self.assertRaisesRegex(ValueError, "num_hurdles == 3"):
             env_single.reset_idx(torch.tensor([0], dtype=torch.long))
+
+    def test_32_p20_03_cross_support_diagnostic_buffers(self) -> None:
+        """P20-03 diagnostic records first torso bar-plane crossing min foot z & support flag, and clears on reset."""
+        # Case 1: grounded foot during torso crossing -> cross_support=True
+        env_sup = _build_hurdle_test_env(hurdle_positions=[5.0], hurdle_height_m=0.10)
+        env_sup.robot.pos[0] = torch.tensor([4.90, 0.0, 0.36])
+        env_sup.robot.vel[0] = torch.tensor([1.4, 0.0, 0.0])
+        _set_feet(env_sup, [(4.98, 0.12, 0.16), (4.98, -0.12, 0.16), (4.82, 0.12, 0.02), (4.82, -0.12, 0.16)])
+        env_sup.step(torch.zeros((1, 12)))
+        self.assertFalse(bool(env_sup.hurdle_cross_recorded[0, 0].item()))
+
+        env_sup.robot.pos[0] = torch.tensor([5.10, 0.0, 0.36])
+        _set_feet(env_sup, [(5.18, 0.12, 0.16), (5.18, -0.12, 0.16), (5.02, 0.12, 0.02), (5.02, -0.12, 0.16)])
+        env_sup.step(torch.zeros((1, 12)))
+        self.assertTrue(bool(env_sup.hurdle_cross_recorded[0, 0].item()))
+        self.assertAlmostEqual(float(env_sup.hurdle_cross_min_z[0, 0].item()), 0.02, places=4)
+        self.assertTrue(bool(env_sup.hurdle_cross_support[0, 0].item()))
+
+        env_sup.reset_idx(torch.tensor([0], dtype=torch.long))
+        self.assertFalse(bool(env_sup.hurdle_cross_recorded[0, 0].item()))
+        self.assertTrue(math.isnan(float(env_sup.hurdle_cross_min_z[0, 0].item())))
+        self.assertFalse(bool(env_sup.hurdle_cross_support[0, 0].item()))
+
+        # Case 2: all 4 feet airborne during torso crossing -> cross_support=False
+        env_air = _build_hurdle_test_env(hurdle_positions=[5.0], hurdle_height_m=0.10)
+        env_air.robot.pos[0] = torch.tensor([4.90, 0.0, 0.44])
+        env_air.robot.vel[0] = torch.tensor([1.4, 0.0, 0.0])
+        _set_feet(env_air, [(4.98, 0.12, 0.18), (4.98, -0.12, 0.18), (4.82, 0.12, 0.18), (4.82, -0.12, 0.18)])
+        env_air.step(torch.zeros((1, 12)))
+
+        env_air.robot.pos[0] = torch.tensor([5.10, 0.0, 0.44])
+        _set_feet(env_air, [(5.18, 0.12, 0.18), (5.18, -0.12, 0.18), (5.02, 0.12, 0.18), (5.02, -0.12, 0.18)])
+        env_air.step(torch.zeros((1, 12)))
+        self.assertTrue(bool(env_air.hurdle_cross_recorded[0, 0].item()))
+        self.assertAlmostEqual(float(env_air.hurdle_cross_min_z[0, 0].item()), 0.18, places=4)
+        self.assertFalse(bool(env_air.hurdle_cross_support[0, 0].item()))
 
 
 if __name__ == "__main__":

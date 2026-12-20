@@ -343,6 +343,8 @@ def main() -> None:
     total_hurdles_clean_and_verified = 0
     total_hurdles_clean_without_verified = 0
     total_hurdles_legacy_without_verified = 0
+    total_hurdles_legacy_only_cross_recorded = 0
+    total_hurdles_legacy_only_support_at_cross = 0
     total_hurdles_verified_without_legacy = 0
     total_hurdles_contacted = 0
     total_hurdles_knocked = 0
@@ -399,6 +401,8 @@ def main() -> None:
         snap_clean_and_verified = torch.zeros(batch_envs, device=dev, dtype=torch.long)
         snap_clean_without_verified = torch.zeros(batch_envs, device=dev, dtype=torch.long)
         snap_legacy_without_verified = torch.zeros(batch_envs, device=dev, dtype=torch.long)
+        snap_legacy_only_cross_rec = torch.zeros(batch_envs, device=dev, dtype=torch.long)
+        snap_legacy_only_support = torch.zeros(batch_envs, device=dev, dtype=torch.long)
         snap_verified_without_legacy = torch.zeros(batch_envs, device=dev, dtype=torch.long)
         snap_contacted = torch.zeros(batch_envs, device=dev, dtype=torch.long)
         snap_knocked = torch.zeros(batch_envs, device=dev, dtype=torch.long)
@@ -487,8 +491,17 @@ def main() -> None:
                         snap_clean_without_verified = torch.where(
                             just_done, (h_clean & (~h_ver)).sum(dim=1), snap_clean_without_verified
                         )
+                        h_legacy_only = h_legacy & (~h_ver)
+                        h_cross_rec = eval_env.hurdle_cross_recorded
+                        h_cross_sup = eval_env.hurdle_cross_support
                         snap_legacy_without_verified = torch.where(
-                            just_done, (h_legacy & (~h_ver)).sum(dim=1), snap_legacy_without_verified
+                            just_done, h_legacy_only.sum(dim=1), snap_legacy_without_verified
+                        )
+                        snap_legacy_only_cross_rec = torch.where(
+                            just_done, (h_legacy_only & h_cross_rec).sum(dim=1), snap_legacy_only_cross_rec
+                        )
+                        snap_legacy_only_support = torch.where(
+                            just_done, (h_legacy_only & h_cross_rec & h_cross_sup).sum(dim=1), snap_legacy_only_support
                         )
                         snap_verified_without_legacy = torch.where(
                             just_done, (h_ver & (~h_legacy)).sum(dim=1), snap_verified_without_legacy
@@ -606,6 +619,8 @@ def main() -> None:
                 total_hurdles_clean_and_verified += int(snap_clean_and_verified[i].item())
                 total_hurdles_clean_without_verified += int(snap_clean_without_verified[i].item())
                 total_hurdles_legacy_without_verified += int(snap_legacy_without_verified[i].item())
+                total_hurdles_legacy_only_cross_recorded += int(snap_legacy_only_cross_rec[i].item())
+                total_hurdles_legacy_only_support_at_cross += int(snap_legacy_only_support[i].item())
                 total_hurdles_verified_without_legacy += int(snap_verified_without_legacy[i].item())
                 total_hurdles_contacted += int(snap_contacted[i].item())
                 knocked_i = int(snap_knocked[i].item())
@@ -673,6 +688,11 @@ def main() -> None:
         "goal_success_rate": goal_success_rate,
         "all_clean_finish_rate": round(all_clean_finish_count / denom, 4) if num_hurdles > 0 else None,
         "all_verified_finish_rate": round(all_verified_finish_count / denom, 4) if num_hurdles > 0 else None,
+        "verified_given_goal": (
+            round(all_verified_finish_count / goal_success_count, 4)
+            if (num_hurdles > 0 and goal_success_count > 0)
+            else None
+        ),
         "any_bypass_episode_rate": round(any_bypass_episode_count / denom, 4) if num_hurdles > 0 else None,
         "physical_fall_rate": physical_fall_rate,
         "out_of_lane_rate": out_of_lane_rate,
@@ -710,6 +730,15 @@ def main() -> None:
         ),
         "legacy_without_verified_rate": (
             round(total_hurdles_legacy_without_verified / total_hurdles_faced, 4) if total_hurdles_faced > 0 else None
+        ),
+        "legacy_only_count": total_hurdles_legacy_without_verified if total_hurdles_faced > 0 else None,
+        "legacy_only_cross_recorded_count": (
+            total_hurdles_legacy_only_cross_recorded if total_hurdles_faced > 0 else None
+        ),
+        "legacy_only_support_at_cross_rate": (
+            round(total_hurdles_legacy_only_support_at_cross / total_hurdles_legacy_only_cross_recorded, 4)
+            if total_hurdles_legacy_only_cross_recorded > 0
+            else None
         ),
         "verified_without_legacy_rate": (
             round(total_hurdles_verified_without_legacy / total_hurdles_faced, 4) if total_hurdles_faced > 0 else None

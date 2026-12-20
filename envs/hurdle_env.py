@@ -432,6 +432,16 @@ class HurdleEnv:
         self.hurdle_verified_rewarded = torch.zeros(
             (self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool
         )
+        # P20-03 diagnostic-only buffers (first torso bar-plane crossing foot height & support flag)
+        self.hurdle_cross_recorded = torch.zeros(
+            (self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool
+        )
+        self.hurdle_cross_min_z = torch.full(
+            (self.num_envs, self.num_hurdles), float("nan"), device=self.device, dtype=torch.float32
+        )
+        self.hurdle_cross_support = torch.zeros(
+            (self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool
+        )
         self.hurdle_jump_cleared = torch.zeros((self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool)
         self.hurdle_takeoff_rewarded = torch.zeros(
             (self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool
@@ -907,6 +917,18 @@ class HurdleEnv:
             foot_z_at_cross = self.prev_foot_pos[:, :, 2] + cross_alpha.unsqueeze(1) * (
                 self.foot_pos[:, :, 2] - self.prev_foot_pos[:, :, 2]
             )
+            # P20-03 diagnostic only: record first torso bar-plane crossing min foot z & support flag
+            first_bar_cross = bar_cross & (~self.hurdle_cross_recorded[:, h_idx])
+            cross_min_z_now = foot_z_at_cross.amin(dim=1)
+            self.hurdle_cross_min_z[:, h_idx] = torch.where(
+                first_bar_cross, cross_min_z_now, self.hurdle_cross_min_z[:, h_idx]
+            )
+            self.hurdle_cross_support[:, h_idx] = torch.where(
+                first_bar_cross,
+                cross_min_z_now <= self.foot_contact_height_thresh,
+                self.hurdle_cross_support[:, h_idx],
+            )
+            self.hurdle_cross_recorded[:, h_idx] |= first_bar_cross
             all_feet_air_at_cross = (foot_z_at_cross > self.foot_contact_height_thresh).all(dim=1)
             phys_cross_now = self.phys_cycle_active[:, h_idx] & bar_cross & all_feet_air_at_cross & (~contacted_now)
             self.phys_cycle_crossed[:, h_idx] |= phys_cross_now
@@ -1313,6 +1335,9 @@ class HurdleEnv:
             self.phys_cycle_steps[envs_idx] = 0
             self.hurdle_physical_jump_landed[envs_idx] = False
             self.hurdle_verified_rewarded[envs_idx] = False
+            self.hurdle_cross_recorded[envs_idx] = False
+            self.hurdle_cross_min_z[envs_idx] = float("nan")
+            self.hurdle_cross_support[envs_idx] = False
             self.hurdle_jump_cleared[envs_idx] = False
             self.hurdle_takeoff_rewarded[envs_idx] = False
             self.hurdle_takeoff_active[envs_idx] = False
