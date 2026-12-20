@@ -298,6 +298,16 @@ def collect_run_artifacts(
     if a5_pe_hit:
         found["v7a5_prefill_and_events.json"] = a5_pe_hit
 
+    # Optional V7-B comparison, 12-layout, and transfer equivalence JSONs
+    for tgt_name, src_fname in [
+        ("v7b_comparison.json", "diagnose_v7b_comparison.json"),
+        ("v7b_layouts_19200.json", "diagnose_v7b_layouts_19200.json"),
+        ("v7b_transfer_equivalence.json", "v7b_transfer_equivalence.json"),
+    ]:
+        hit = _find_first([(run_subdir, src_fname), (inbox_dir, src_fname), (repo_audit_dir, src_fname)])
+        if hit:
+            found[tgt_name] = hit
+
     return found
 
 
@@ -343,6 +353,9 @@ def update_main_json_logs(
         "v7a5_comparison.json": "diagnose_v7a5_comparison.json",
         "v7a5_layouts_19200.json": "diagnose_v7a5_layouts_19200.json",
         "v7a5_prefill_and_events.json": "stage2c_v7a5_prefill_and_events.json",
+        "v7b_comparison.json": "diagnose_v7b_comparison.json",
+        "v7b_layouts_19200.json": "diagnose_v7b_layouts_19200.json",
+        "v7b_transfer_equivalence.json": "v7b_transfer_equivalence.json",
     }
     for key, dest_fname in mapping.items():
         if key not in artifacts:
@@ -393,7 +406,13 @@ def publish_orphan_bundle(
 
         for target_name, (src_path, sanitized_rel) in sorted(artifacts.items()):
             dest_path = os.path.join(latest_dir, target_name)
-            shutil.copy2(src_path, dest_path)
+            if target_name.endswith(".json"):
+                with open(src_path, "r", encoding="utf-8") as sf:
+                    raw_text = sf.read().replace("\r\n", "\n")
+                with open(dest_path, "w", encoding="utf-8", newline="\n") as df:
+                    df.write(raw_text)
+            else:
+                shutil.copy2(src_path, dest_path)
             size_bytes = os.path.getsize(dest_path)
             total_size += size_bytes
             files_manifest[target_name] = {
@@ -423,7 +442,7 @@ def publish_orphan_bundle(
             "files": files_manifest,
         }
         manifest_path = os.path.join(latest_dir, "manifest.json")
-        with open(manifest_path, "w", encoding="utf-8") as f:
+        with open(manifest_path, "w", encoding="utf-8", newline="\n") as f:
             json.dump(manifest, f, indent=2)
         manifest_size = os.path.getsize(manifest_path)
         manifest["manifest_size_bytes"] = manifest_size

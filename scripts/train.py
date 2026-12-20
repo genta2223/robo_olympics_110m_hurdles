@@ -103,11 +103,14 @@ def clamp_action_noise_std(runner: OnPolicyRunner, min_std: float = 0.10, max_st
     return 0.0
 
 
+EXPANDABLE_FIRST_LAYER_KEYS = frozenset({"actor.0.weight", "critic.0.weight"})
+
+
 def expand_state_dict_obs_dim(
     ckpt_state_dict: Dict[str, torch.Tensor],
     target_state_dict: Dict[str, torch.Tensor],
 ) -> Tuple[Dict[str, torch.Tensor], List[str]]:
-    """Zero-pad input columns of first-layer weights when transferring smaller obs dim (e.g. 53 -> 68).
+    """Zero-pad input columns of actor.0.weight and critic.0.weight when transferring smaller obs dim (e.g. 78 -> 84).
 
     Preserves exact functional equivalence for all existing observation columns.
     """
@@ -122,7 +125,8 @@ def expand_state_dict_obs_dim(
         if src_tensor.shape == target_tensor.shape:
             adapted[k] = src_tensor.to(device=target_tensor.device, dtype=target_tensor.dtype)
         elif (
-            src_tensor.ndim == 2
+            k in EXPANDABLE_FIRST_LAYER_KEYS
+            and src_tensor.ndim == 2
             and target_tensor.ndim == 2
             and src_tensor.shape[0] == target_tensor.shape[0]
             and src_tensor.shape[1] < target_tensor.shape[1]
@@ -140,14 +144,37 @@ def expand_state_dict_obs_dim(
     return adapted, expanded_keys
 
 
+def _forward_mlp_from_sd(sd: Dict[str, torch.Tensor], prefix: str, x: torch.Tensor) -> torch.Tensor:
+    """Evaluate sequential Linear+ELU MLP directly from state_dict keys (e.g. actor.0, actor.2, ...)."""
+    layer_indices = sorted(
+        {
+            int(k.split(".")[1])
+            for k in sd.keys()
+            if k.startswith(f"{prefix}.") and k.endswith(".weight") and k.split(".")[1].isdigit()
+        }
+    )
+    h = x
+    for pos, idx in enumerate(layer_indices):
+        w = sd[f"{prefix}.{idx}.weight"].to(device=h.device, dtype=h.dtype)
+        b = sd[f"{prefix}.{idx}.bias"].to(device=h.device, dtype=h.dtype)
+        h = torch.nn.functional.linear(h, w, b)
+        if pos < len(layer_indices) - 1:
+            h = torch.nn.functional.elu(h)
+    return h
+
+
 def load_checkpoint_with_obs_expansion(
     runner: OnPolicyRunner,
     ckpt_path: str,
     device: str,
-) -> bool:
-    """Load checkpoint into runner, zero-padding 1st-layer weights if obs dim expanded.
+    reset_optimizer: bool = False,
+    output_dir: Optional[str] = None,
+    audit_inbox_dir: Optional[str] = None,
+) -> Tuple[bool, Optional[Dict[str, Any]]]:
+    """Load checkpoint into runner, zero-padding actor.0/critic.0 weights if obs dim expanded.
 
-    Returns True if observation expansion was performed (optimizer stays freshly initialized).
+    Supports matched optimizer state reset (`optimizer.state.clear()`) for both same-dim and expanded-dim resumes.
+    Returns (expanded: bool, transfer_report: Optional[dict]).
     """
     policy = _get_policy_module(runner)
     ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
@@ -160,13 +187,74 @@ def load_checkpoint_with_obs_expansion(
 
     if not needs_expansion:
         runner.load(ckpt_path)
-        return False
+        opt_state_count = None
+        if reset_optimizer and hasattr(runner.alg, "optimizer") and runner.alg.optimizer is not None:
+            runner.alg.optimizer.state.clear()
+            opt_state_count = len(runner.alg.optimizer.state)
+            print(f"[train] Cleared Adam optimizer state for same-dim resume (state_count={opt_state_count})")
+        return False, None
 
     adapted_sd, expanded_keys = expand_state_dict_obs_dim(ckpt_model_sd, target_sd)
     policy.load_state_dict(adapted_sd, strict=True)
     runner.current_learning_iteration = int(ckpt.get("iter", 0))
-    print(f"[train] Expanded checkpoint obs dimensions (fresh Adam optimizer): {expanded_keys}")
-    return True
+    opt_state_count = 0
+    if hasattr(runner.alg, "optimizer") and runner.alg.optimizer is not None:
+        runner.alg.optimizer.state.clear()
+        opt_state_count = len(runner.alg.optimizer.state)
+    print(f"[train] Expanded checkpoint obs dimensions (fresh Adam optimizer, state_count={opt_state_count}): {expanded_keys}")
+
+    # Verify exact functional equivalence (parent src_obs -> expanded dst_obs with non-zero trailing dims)
+    src_dim = int(ckpt_model_sd["actor.0.weight"].shape[1])
+    dst_dim = int(target_sd["actor.0.weight"].shape[1])
+    gen = torch.Generator(device="cpu")
+    gen.manual_seed(23084)
+    obs_src = torch.randn((32, src_dim), generator=gen, dtype=torch.float32).to(device=device)
+    extra_rand = torch.randn((32, dst_dim - src_dim), generator=gen, dtype=torch.float32).to(device=device)
+    obs_dst_zero = torch.cat([obs_src, torch.zeros_like(extra_rand)], dim=-1)
+    obs_dst_rand = torch.cat([obs_src, extra_rand], dim=-1)
+
+    with torch.no_grad():
+        parent_act = _forward_mlp_from_sd(ckpt_model_sd, "actor", obs_src)
+        parent_val = _forward_mlp_from_sd(ckpt_model_sd, "critic", obs_src)
+        child_act_zero = policy.act_inference(obs_dst_zero) if hasattr(policy, "act_inference") else _forward_mlp_from_sd(policy.state_dict(), "actor", obs_dst_zero)
+        child_act_rand = policy.act_inference(obs_dst_rand) if hasattr(policy, "act_inference") else _forward_mlp_from_sd(policy.state_dict(), "actor", obs_dst_rand)
+        child_val_rand = policy.evaluate(obs_dst_rand) if hasattr(policy, "evaluate") else _forward_mlp_from_sd(policy.state_dict(), "critic", obs_dst_rand)
+
+        max_actor_diff_zero = float(torch.max(torch.abs(parent_act - child_act_zero)).item())
+        max_actor_diff_rand = float(torch.max(torch.abs(parent_act - child_act_rand)).item())
+        max_critic_diff_rand = float(torch.max(torch.abs(parent_val - child_val_rand)).item())
+
+    report = {
+        "parent_checkpoint": os.path.basename(ckpt_path),
+        "src_obs_dim": src_dim,
+        "dst_obs_dim": dst_dim,
+        "expanded_keys": expanded_keys,
+        "max_abs_actor_diff_zero_pad": max_actor_diff_zero,
+        "max_abs_actor_diff_rand_pad": max_actor_diff_rand,
+        "max_abs_critic_diff_rand_pad": max_critic_diff_rand,
+        "actor_equivalent_1e_6": max(max_actor_diff_zero, max_actor_diff_rand) <= 1e-6,
+        "critic_equivalent_1e_6": max_critic_diff_rand <= 1e-6,
+        "optimizer_state_count": opt_state_count,
+    }
+    print(
+        f"[train] Transfer equivalence ({src_dim}->{dst_dim}): "
+        f"actor_diff={max_actor_diff_rand:.3e}, critic_diff={max_critic_diff_rand:.3e}, "
+        f"opt_state_count={opt_state_count}"
+    )
+    if not (report["actor_equivalent_1e_6"] and report["critic_equivalent_1e_6"] and opt_state_count == 0):
+        raise RuntimeError(f"Transfer equivalence check failed: {report}")
+
+    if output_dir:
+        os.makedirs(output_dir, exist_ok=True)
+        eq_path = os.path.join(output_dir, "v7b_transfer_equivalence.json")
+        with open(eq_path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(report, f, indent=2)
+        if audit_inbox_dir:
+            os.makedirs(audit_inbox_dir, exist_ok=True)
+            with open(os.path.join(audit_inbox_dir, "v7b_transfer_equivalence.json"), "w", encoding="utf-8", newline="\n") as f:
+                json.dump(report, f, indent=2)
+
+    return True, report
 
 
 class HistoryOnPolicyRunner(OnPolicyRunner):
@@ -332,7 +420,8 @@ def run_physical_prefill(
             mod.eval()
 
     try:
-        policy = runner.get_inference_policy(device=device)
+        policy_det = runner.get_inference_policy(device=device)
+        policy_mod = _get_policy_module(runner) if not deterministic else None
         gen = torch.Generator(device="cpu")
         gen.manual_seed(reset_seed)
         reset_at = torch.randint(0, steps, (env.num_envs,), generator=gen, dtype=torch.long)
@@ -344,7 +433,10 @@ def run_physical_prefill(
                 if hasattr(env, "_compute_observations"):
                     env._compute_observations()
             obs, _ = env.get_observations()
-            actions = policy(obs)
+            if deterministic or policy_mod is None or not hasattr(policy_mod, "act"):
+                actions = policy_det(obs)
+            else:
+                actions = policy_mod.act(obs)
             env.step(actions)
     finally:
         for mod, was_training in tracked_modules:
@@ -361,6 +453,16 @@ def run_physical_prefill(
     h2 = h_xs[1] if len(h_xs) >= 2 else 8.5
     h3 = h_xs[2] if len(h_xs) >= 3 else 12.0
 
+    actual_zones: Optional[Dict[str, int]] = None
+    if hasattr(env, "hurdle_initial_x") and getattr(env, "num_hurdles", 0) >= 3:
+        hx_act = env.hurdle_initial_x.detach().cpu()
+        actual_zones = {
+            "before_h1": int((x < hx_act[:, 0]).sum().item()),
+            "between_h1_h2": int(((x >= hx_act[:, 0]) & (x < hx_act[:, 1])).sum().item()),
+            "between_h2_h3": int(((x >= hx_act[:, 1]) & (x < hx_act[:, 2])).sum().item()),
+            "beyond_h3": int((x >= hx_act[:, 2]).sum().item()),
+        }
+
     stats: Dict[str, Any] = {
         "enabled": True,
         "steps": steps,
@@ -373,6 +475,7 @@ def run_physical_prefill(
             "between_h2_h3": int(((x >= h2) & (x < h3)).sum().item()),
             "beyond_h3": int((x >= h3).sum().item()),
         },
+        "zone_counts_actual_hurdles": actual_zones,
         "base_x_min": round(float(x.min().item()), 4),
         "base_x_mean": round(float(x.mean().item()), 4),
         "base_x_std": round(float(x.std().item()), 4),
@@ -422,6 +525,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-iterations", type=int, default=None, help="Override PPO max_iterations.")
     parser.add_argument("--num-envs", type=int, default=None, help="Override parallel env count.")
     parser.add_argument("--resume", type=str, default=None, help="Optional checkpoint .pt path to resume from.")
+    parser.add_argument("--reset-optimizer", action="store_true", help="Clear Adam optimizer state after resume.")
+    parser.add_argument("--audit-inbox-dir", type=str, default=None, help="Optional Drive audit_inbox directory.")
     parser.add_argument("--device", type=str, default=None, help="Torch device (default: cuda:0 if available).")
     return parser.parse_args()
 
@@ -454,6 +559,7 @@ def main() -> None:
     train_use_position_mixture = bool(train_section.get("use_position_mixture", False))
     train_init_at_random_ep_len = bool(train_section.get("init_at_random_ep_len", True))
     train_best_warmup_iters = int(train_section.get("best_warmup_iters", 10))
+    train_reset_optimizer = bool(args.reset_optimizer or train_section.get("reset_optimizer_state", False))
     train_physical_prefill = dict(train_section.get("physical_prefill", {}))
 
     backend = gs.gpu if device.startswith("cuda") and torch.cuda.is_available() else gs.cpu
@@ -486,10 +592,18 @@ def main() -> None:
     )
 
     parent_checkpoint = None
+    transfer_report = None
     if args.resume:
         parent_checkpoint = args.resume
-        print(f"[train] Resuming from checkpoint: {args.resume}")
-        expanded = load_checkpoint_with_obs_expansion(runner, args.resume, device=device)
+        print(f"[train] Resuming from checkpoint: {args.resume} (reset_optimizer={train_reset_optimizer})")
+        expanded, transfer_report = load_checkpoint_with_obs_expansion(
+            runner,
+            args.resume,
+            device=device,
+            reset_optimizer=train_reset_optimizer,
+            output_dir=output_dir,
+            audit_inbox_dir=args.audit_inbox_dir,
+        )
 
         # Explicitly override learning_rate from YAML so optimizer doesn't keep stale LR
         target_lr = float(ppo_cfg.get("learning_rate", 3.0e-4))
@@ -529,6 +643,8 @@ def main() -> None:
         "hurdle_target_switch": str(getattr(env, "hurdle_target_switch", "clean_confirm")),
         "train_init_at_random_ep_len": train_init_at_random_ep_len,
         "train_best_warmup_iters": train_best_warmup_iters,
+        "train_reset_optimizer_state": train_reset_optimizer,
+        "transfer_equivalence": transfer_report,
         "physical_prefill": prefill_stats,
         "num_obs": env.num_obs,
     }

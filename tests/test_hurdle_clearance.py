@@ -30,7 +30,7 @@ import torch.nn as nn  # noqa: E402
 from envs.hurdle_env import HurdleEnv  # noqa: E402
 from envs.reward_functions import EVENT_REWARD_NAMES, PHASE_RELAXED_REWARDS, compute_rewards  # noqa: E402
 from envs.track_builder import TrackArtifacts  # noqa: E402
-from scripts.train import expand_state_dict_obs_dim, run_physical_prefill  # noqa: E402
+from scripts.train import expand_state_dict_obs_dim, load_checkpoint_with_obs_expansion, run_physical_prefill  # noqa: E402
 
 
 class _MockScene:
@@ -275,6 +275,11 @@ def _build_hurdle_test_env(
     env.hind_liftoff_age = torch.zeros(num_envs, dtype=torch.float32)
     env.foot_state_age = torch.zeros((num_envs, 4), dtype=torch.float32)
     env.foot_vz = torch.zeros((num_envs, 4), dtype=torch.float32)
+    env.prev_landing_offset = torch.zeros(num_envs, dtype=torch.float32)
+    env.time_since_prev_landing = torch.zeros(num_envs, dtype=torch.float32)
+    env.prev_landing_valid = torch.zeros(num_envs, dtype=torch.bool)
+    env.current_airborne_duration = torch.zeros(num_envs, dtype=torch.float32)
+    env.prefill_partial_episode = torch.zeros(num_envs, dtype=torch.bool)
 
     env.hurdle_foot_passed = torch.zeros((num_envs, num_hurdles, 4), dtype=torch.bool)
     env.hurdle_foot_clear_rewarded = torch.zeros((num_envs, num_hurdles, 4), dtype=torch.bool)
@@ -695,8 +700,17 @@ class TestHurdleClearance(unittest.TestCase):
     def test_18_obs_53_to_68_checkpoint_transfer_equivalence(self) -> None:
         """Zero-padded 53->68 Actor transfer produces identical output (<1e-5 diff) and 68-dim env obs works."""
         torch.manual_seed(7)
-        actor_53 = nn.Sequential(nn.Linear(53, 64), nn.ELU(), nn.Linear(64, 12))
-        actor_68 = nn.Sequential(nn.Linear(68, 64), nn.ELU(), nn.Linear(64, 12))
+
+        class _ActorWrap(nn.Module):
+            def __init__(self, in_dim: int) -> None:
+                super().__init__()
+                self.actor = nn.Sequential(nn.Linear(in_dim, 64), nn.ELU(), nn.Linear(64, 12))
+
+            def forward(self, x: torch.Tensor) -> torch.Tensor:
+                return self.actor(x)
+
+        actor_53 = _ActorWrap(53)
+        actor_68 = _ActorWrap(68)
 
         adapted_sd, expanded_keys = expand_state_dict_obs_dim(actor_53.state_dict(), actor_68.state_dict())
         actor_68.load_state_dict(adapted_sd, strict=True)
@@ -918,8 +932,17 @@ class TestHurdleClearance(unittest.TestCase):
 
         # Verify 68 -> 78 zero-padded Actor transfer preserves exact output (< 1e-5 diff)
         torch.manual_seed(50)
-        actor_68 = nn.Sequential(nn.Linear(68, 64), nn.ELU(), nn.Linear(64, 12))
-        actor_78 = nn.Sequential(nn.Linear(78, 64), nn.ELU(), nn.Linear(64, 12))
+
+        class _ActorWrap78(nn.Module):
+            def __init__(self, in_dim: int) -> None:
+                super().__init__()
+                self.actor = nn.Sequential(nn.Linear(in_dim, 64), nn.ELU(), nn.Linear(64, 12))
+
+            def forward(self, x: torch.Tensor) -> torch.Tensor:
+                return self.actor(x)
+
+        actor_68 = _ActorWrap78(68)
+        actor_78 = _ActorWrap78(78)
         adapted_sd, expanded_keys = expand_state_dict_obs_dim(actor_68.state_dict(), actor_78.state_dict())
         actor_78.load_state_dict(adapted_sd, strict=True)
         self.assertEqual(len(expanded_keys), 1)
@@ -1341,6 +1364,148 @@ class TestHurdleClearance(unittest.TestCase):
         exp_q["stage"] = "stage2c_v7a5q_safe_airborne_0100"
         exp_q["reward_weights"]["safe_airborne_quality"] = 1.0
         self.assertEqual(exp_q, a5q)
+
+    def test_36_obs_84_shape_existing_78_invariance_and_new6_bounds(self) -> None:
+        """84-dim obs preserves 0..77 identically, computes spacing/landing/airborne bounds without NaNs."""
+        env78 = _build_hurdle_test_env(hurdle_positions=[5.0, 8.55, 12.05], hurdle_height_m=0.10, num_obs=78)
+        env84 = _build_hurdle_test_env(hurdle_positions=[5.0, 8.55, 12.05], hurdle_height_m=0.10, num_obs=84)
+        env78._compute_observations()
+        env84._compute_observations()
+        self.assertEqual(tuple(env84.obs_buf.shape), (1, 84))
+        self.assertTrue(torch.allclose(env78.obs_buf, env84.obs_buf[:, :78], atol=1e-6))
+        self.assertTrue(torch.isfinite(env84.obs_buf).all())
+
+        # Target is H1 (5.0), next is H2 (8.55) -> spacing_norm = (3.55 - 3.50) / 0.10 = 0.5, next_valid = 1.0
+        self.assertAlmostEqual(float(env84.obs_buf[0, 78].item()), 0.5, places=4)
+        self.assertAlmostEqual(float(env84.obs_buf[0, 79].item()), 1.0, places=5)
+        self.assertAlmostEqual(float(env84.obs_buf[0, 80].item()), 0.0, places=5)  # landing invalid
+        self.assertAlmostEqual(float(env84.obs_buf[0, 81].item()), 0.0, places=5)
+        self.assertAlmostEqual(float(env84.obs_buf[0, 82].item()), 0.0, places=5)
+        self.assertAlmostEqual(float(env84.obs_buf[0, 83].item()), 0.0, places=5)
+
+        # Last hurdle (H3) has no next hurdle + active landing history + clipped airborne duration
+        env84.hurdle_cleared[0, 0] = True
+        env84.hurdle_cleared[0, 1] = True
+        env84.prev_landing_valid[0] = True
+        env84.prev_landing_offset[0] = 0.30
+        env84.time_since_prev_landing[0] = 1.25
+        env84.current_airborne_duration[0] = 0.90  # exceeds 0.45 -> clips to 1.0
+        env84._compute_observations()
+        self.assertAlmostEqual(float(env84.obs_buf[0, 78].item()), 0.0, places=5)
+        self.assertAlmostEqual(float(env84.obs_buf[0, 79].item()), 0.0, places=5)
+        self.assertAlmostEqual(float(env84.obs_buf[0, 80].item()), 0.5, places=4)
+        self.assertAlmostEqual(float(env84.obs_buf[0, 81].item()), 0.5, places=4)
+        self.assertAlmostEqual(float(env84.obs_buf[0, 82].item()), 1.0, places=5)
+        self.assertAlmostEqual(float(env84.obs_buf[0, 83].item()), 1.0, places=5)
+
+    def test_37_obs_78_to_84_transfer_equivalence_and_reset_optimizer(self) -> None:
+        """78->84 zero-padded transfer preserves actor/critic outputs (<=1e-6) and clears Adam optimizer state."""
+        import tempfile
+
+        class _ToyAC(nn.Module):
+            def __init__(self, obs_dim: int):
+                super().__init__()
+                self.actor = nn.Sequential(nn.Linear(obs_dim, 32), nn.ELU(), nn.Linear(32, 12))
+                self.critic = nn.Sequential(nn.Linear(obs_dim, 32), nn.ELU(), nn.Linear(32, 1))
+                self.std = nn.Parameter(torch.full((12,), 0.35))
+
+            def act_inference(self, obs: torch.Tensor) -> torch.Tensor:
+                return self.actor(obs)
+
+            def evaluate(self, obs: torch.Tensor) -> torch.Tensor:
+                return self.critic(obs)
+
+        class _ToyAlg:
+            def __init__(self, ac: nn.Module):
+                self.actor_critic = ac
+                self.optimizer = torch.optim.Adam(ac.parameters(), lr=1e-4)
+
+        class _ToyRunner:
+            def __init__(self, ac: nn.Module):
+                self.alg = _ToyAlg(ac)
+                self.current_learning_iteration = 0
+
+            def load(self, path: str) -> None:
+                ckpt = torch.load(path, map_location="cpu", weights_only=False)
+                self.alg.actor_critic.load_state_dict(ckpt["model_state_dict"])
+                self.alg.optimizer.load_state_dict(ckpt["optimizer_state_dict"])
+                self.current_learning_iteration = int(ckpt["iter"])
+
+        torch.manual_seed(23084)
+        ac78 = _ToyAC(78)
+        opt78 = torch.optim.Adam(ac78.parameters(), lr=1e-4)
+        # Populate Adam state
+        loss = ac78.act_inference(torch.randn(4, 78)).sum() + ac78.evaluate(torch.randn(4, 78)).sum()
+        loss.backward()
+        opt78.step()
+        self.assertGreater(len(opt78.state), 0)
+
+        with tempfile.TemporaryDirectory(prefix="test_78_84_", ignore_cleanup_errors=True) as tmp:
+            ckpt_path = os.path.join(tmp, "model_3361.pt")
+            torch.save(
+                {"model_state_dict": ac78.state_dict(), "optimizer_state_dict": opt78.state_dict(), "iter": 3361},
+                ckpt_path,
+            )
+
+            # 1. Same-dim 78->78 with reset_optimizer=True clears Adam state
+            r78 = _ToyRunner(_ToyAC(78))
+            expanded78, _ = load_checkpoint_with_obs_expansion(r78, ckpt_path, device="cpu", reset_optimizer=True)
+            self.assertFalse(expanded78)
+            self.assertEqual(len(r78.alg.optimizer.state), 0)
+
+            # 2. Expanded 78->84 verifies <=1e-6 actor/critic equivalence and 0 optimizer state
+            r84 = _ToyRunner(_ToyAC(84))
+            expanded84, report = load_checkpoint_with_obs_expansion(
+                r84, ckpt_path, device="cpu", reset_optimizer=True, output_dir=tmp
+            )
+            self.assertTrue(expanded84)
+            assert report is not None
+            self.assertTrue(report["actor_equivalent_1e_6"])
+            self.assertTrue(report["critic_equivalent_1e_6"])
+            self.assertEqual(report["optimizer_state_count"], 0)
+            self.assertTrue(os.path.isfile(os.path.join(tmp, "v7b_transfer_equivalence.json")))
+
+    def test_38_prefill_partial_episode_excluded_from_stats(self) -> None:
+        """Episodes spanning prefill boundary are excluded from completed_ep_* stats, while subsequent full episodes are recorded."""
+        env = _build_hurdle_test_env(hurdle_positions=[5.0], hurdle_height_m=0.10, num_obs=84)
+        env.auto_reset = True
+        env.clear_episode_stats()
+        self.assertTrue(bool(env.prefill_partial_episode[0].item()))
+
+        # Trigger immediate fall on partial prefill episode -> excluded from stats, flag cleared
+        env.robot.pos[0] = torch.tensor([4.0, 0.0, 0.05])
+        env.step(torch.zeros((1, 12)))
+        self.assertEqual(len(env.completed_ep_rewards), 0)
+        self.assertFalse(bool(env.prefill_partial_episode[0].item()))
+
+        # Trigger fall on next (full) episode -> recorded in stats
+        env.robot.pos[0] = torch.tensor([4.0, 0.0, 0.05])
+        env.step(torch.zeros((1, 12)))
+        self.assertEqual(len(env.completed_ep_rewards), 1)
+
+    def test_39_v7b0_v7b1_yaml_exact_diff(self) -> None:
+        """V7-B0 and V7-B1 preserve all A5-C reward weights and differ ONLY in stage & observations.num_obs."""
+        import copy
+        import yaml
+
+        with open(os.path.join(REPO_ROOT, "configs/stage2c_v7a5c_prefill_control_0100.yaml"), encoding="utf-8") as f:
+            a5c = yaml.safe_load(f)
+        with open(os.path.join(REPO_ROOT, "configs/stage2c_v7b0_phase78_control_0100.yaml"), encoding="utf-8") as f:
+            b0 = yaml.safe_load(f)
+        with open(os.path.join(REPO_ROOT, "configs/stage2c_v7b1_phase84_0100.yaml"), encoding="utf-8") as f:
+            b1 = yaml.safe_load(f)
+
+        self.assertEqual(b0["reward_weights"], a5c["reward_weights"])
+        self.assertEqual(b1["reward_weights"], a5c["reward_weights"])
+        self.assertEqual(b0["train"]["reset_optimizer_state"], True)
+        self.assertEqual(b1["train"]["reset_optimizer_state"], True)
+        self.assertEqual(b0["ppo"]["learning_rate"], 3.0e-6)
+        self.assertEqual(b0["ppo"]["desired_kl"], 0.005)
+
+        exp_b1 = copy.deepcopy(b0)
+        exp_b1["stage"] = "stage2c_v7b1_phase84_0100"
+        exp_b1["observations"]["num_obs"] = 84
+        self.assertEqual(exp_b1, b1)
 
 
 if __name__ == "__main__":

@@ -170,8 +170,8 @@ def _record_single_episode_video(
     max_attempts: int = 5,
     keyframes_path: Optional[str] = None,
     run_id: str = "",
-) -> Tuple[bool, bool]:
-    """Record 1 representative episode (retries up to max_attempts to capture a goal-success or longest run)."""
+) -> Tuple[bool, bool, Dict[str, Any]]:
+    """Record 1 representative episode (priority: all-verified finish > finish > longest distance)."""
     vid_env = HurdleEnv(
         cfg=cfg,
         num_envs=1,
@@ -189,6 +189,9 @@ def _record_single_episode_video(
     best_frames: List[np.ndarray] = []
     best_dist = -1.0
     best_finished = False
+    best_all_verified = False
+    best_ver_pattern: Optional[str] = None
+    best_rank = (-1, -1, -1.0)
     chosen_attempt = 1
 
     for attempt in range(1, max(1, max_attempts) + 1):
@@ -215,16 +218,25 @@ def _record_single_episode_video(
 
         finished = bool(vid_env.finished_buf[0].item())
         dist = float(vid_env.base_pos[0, 0].item() - vid_env.start_x)
-        if finished:
+        if vid_env.num_hurdles > 0:
+            ver_bits = [bool(vid_env.hurdle_verified_rewarded[0, h].item()) for h in range(vid_env.num_hurdles)]
+            ver_pat = "".join("1" if b else "0" for b in ver_bits)
+            all_ver = finished and all(ver_bits)
+        else:
+            ver_pat = None
+            all_ver = False
+
+        rank = (1 if all_ver else 0, 1 if finished else 0, dist)
+        if rank > best_rank:
+            best_rank = rank
             best_frames = frames
             best_dist = dist
-            best_finished = True
+            best_finished = finished
+            best_all_verified = all_ver
+            best_ver_pattern = ver_pat
             chosen_attempt = attempt
+        if all_ver:
             break
-        if dist > best_dist:
-            best_frames = frames
-            best_dist = dist
-            chosen_attempt = attempt
 
     mp4_saved = False
     keyframes_saved = False
@@ -232,7 +244,11 @@ def _record_single_episode_video(
         os.makedirs(os.path.dirname(mp4_path), exist_ok=True)
         imageio.mimsave(mp4_path, best_frames, fps=video_fps)
         mp4_saved = True
-        status = "SUCCESS" if best_finished else f"best_dist={best_dist:.2f}m"
+        status = (
+            f"ALL_VERIFIED({best_ver_pattern})"
+            if best_all_verified
+            else (f"SUCCESS(ver={best_ver_pattern})" if best_finished else f"best_dist={best_dist:.2f}m")
+        )
         print(
             f"[eval] Saved headless MP4 video (attempt {chosen_attempt}/{max_attempts}, {status}, "
             f"{len(best_frames)} frames @ {video_fps} fps): {mp4_path}"
@@ -245,11 +261,21 @@ def _record_single_episode_video(
                 video_fps=video_fps,
             )
 
+    video_meta = {
+        "checkpoint_used": os.path.basename(ckpt_path),
+        "attempt": chosen_attempt,
+        "max_attempts": max_attempts,
+        "finished": best_finished,
+        "all_verified": best_all_verified,
+        "verified_pattern": best_ver_pattern,
+        "distance_m": round(best_dist, 3),
+    }
+
     del vid_runner, vid_env
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
-    return mp4_saved, keyframes_saved
+    return mp4_saved, keyframes_saved, video_meta
 
 
 def main() -> None:
@@ -660,8 +686,9 @@ def main() -> None:
     keyframes_path = os.path.join(args.run_dir, f"{args.run_id}_keyframes.png")
     mp4_saved = False
     keyframes_saved = False
+    video_meta: Optional[Dict[str, Any]] = None
     if record_video:
-        mp4_saved, keyframes_saved = _record_single_episode_video(
+        mp4_saved, keyframes_saved, video_meta = _record_single_episode_video(
             cfg=cfg,
             train_cfg=train_cfg,
             ckpt_path=ckpt_path,
@@ -834,13 +861,14 @@ def main() -> None:
         "metrics": metrics,
         "per_hurdle_metrics": per_hurdle_metrics,
         "verified_pattern_counts": verified_pattern_counts,
+        "video_recording": video_meta,
         "failure_summary": failure_summary,
         "failure_episodes": failure_episodes,
     }
 
     os.makedirs(args.audit_dir, exist_ok=True)
     audit_json_path = os.path.join(args.audit_dir, f"{args.run_id}_summary.json")
-    with open(audit_json_path, "w", encoding="utf-8") as f:
+    with open(audit_json_path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(summary, f, indent=2)
 
     drive_json_path = os.path.join(args.run_dir, f"{args.run_id}_summary.json")
