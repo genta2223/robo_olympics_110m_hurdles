@@ -225,9 +225,10 @@ def _build_hurdle_test_env(
         "tracking_lin_vel_x": 6.0,
         "forward_progress": 2.0,
         "foot_approach": 2.0,
-        "jump_takeoff": 0.50,
+        "jump_takeoff": 0.75,
         "jump_flight": 0.75,
         "airborne_bar_landing": 0.25,
+        "verified_airborne_clearance": 0.25,
         "foot_clearance": 4.0,
         "foot_worst_margin": 3.0,
         "landing_stability": 3.0,
@@ -292,6 +293,11 @@ def _build_hurdle_test_env(
     env.hurdle_cycle_airborne_crossed = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_strict_jump_landed = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_airborne_bar_landing_rewarded = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
+    env.phys_cycle_active = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
+    env.phys_cycle_crossed = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
+    env.phys_cycle_steps = torch.zeros((num_envs, num_hurdles), dtype=torch.long)
+    env.hurdle_physical_jump_landed = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
+    env.hurdle_verified_rewarded = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_jump_cleared = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_takeoff_rewarded = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_takeoff_active = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
@@ -305,6 +311,7 @@ def _build_hurdle_test_env(
     env.newly_takeoff = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_flight = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_airborne_bar_landing = torch.zeros(num_envs, dtype=torch.float32)
+    env.newly_verified_airborne_clearance = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_foot_clearance_score = torch.zeros(num_envs, dtype=torch.float32)
     env.newly_foot_worst_margin_score = torch.zeros(num_envs, dtype=torch.float32)
     env.step_foot_approach_score = torch.zeros(num_envs, dtype=torch.float32)
@@ -913,8 +920,8 @@ class TestHurdleClearance(unittest.TestCase):
             max_diff = torch.max(torch.abs(actor_78(x78) - actor_68(x68))).item()
         self.assertLess(max_diff, 1e-5)
 
-    def test_25_premature_jump_before_bar_no_abl_and_allows_retakeoff(self) -> None:
-        """Flying and landing BEFORE the bar yields no airborne_bar_landing and resets cycle for re-takeoff (no double takeoff reward)."""
+    def test_25_premature_jump_preserves_legacy_but_blocks_physical_until_real_cross(self) -> None:
+        """Landing before bar preserves legacy jump flags (+3.0 protected) while physical tracker stays False and resets for a real jump."""
         env = _build_hurdle_test_env(hurdle_positions=[5.0], hurdle_height_m=0.10)
         # Step 1: takeoff at x=4.40 (0.60m before bar)
         env.robot.pos[0] = torch.tensor([4.40, 0.0, 0.38])
@@ -930,23 +937,29 @@ class TestHurdleClearance(unittest.TestCase):
             env.step(torch.zeros((1, 12)))
         self.assertTrue(bool(env.hurdle_jump_flight_achieved[0, 0].item()))
 
-        # Step 4: land BEFORE bar (x=4.75 < 5.0) -> no airborne_bar_landing, cycle resets
+        # Step 4: land BEFORE bar (x=4.75 < 5.0)
         env.robot.pos[0] = torch.tensor([4.75, 0.0, 0.35])
         env.robot.vel[0] = torch.tensor([1.4, 0.0, 0.0])
         _set_feet(env, [(4.85, 0.12, 0.02), (4.85, -0.12, 0.02), (4.65, 0.12, 0.02), (4.65, -0.12, 0.02)])
         env.step(torch.zeros((1, 12)))
-        self.assertEqual(env.newly_airborne_bar_landing[0].item(), 0.0)
-        self.assertFalse(bool(env.hurdle_strict_jump_landed[0, 0].item()))
-        self.assertFalse(bool(env.hurdle_takeoff_active[0, 0].item()))
-        self.assertFalse(bool(env.hurdle_jump_flight_achieved[0, 0].item()))
+        # Legacy flags preserved (+3.0 protected)
+        self.assertTrue(bool(env.hurdle_jump_flight_achieved[0, 0].item()))
+        self.assertTrue(bool(env.hurdle_jump_landed[0, 0].item()))
+        # Independent physical tracker stays False and resets its cycle buffers cleanly
+        self.assertFalse(bool(env.hurdle_physical_jump_landed[0, 0].item()))
+        self.assertFalse(bool(env.phys_cycle_active[0, 0].item()))
+        self.assertEqual(int(env.phys_cycle_steps[0, 0].item()), 0)
 
-        # Step 5: fresh re-takeoff at x=4.82 (0.18m before bar) IS allowed, but jump_takeoff reward is NOT paid twice
-        env.robot.pos[0] = torch.tensor([4.82, 0.0, 0.38])
-        env.robot.vel[0] = torch.tensor([1.4, 0.0, 0.50])
-        _set_feet(env, [(4.92, 0.12, 0.08), (4.92, -0.12, 0.08), (4.72, 0.12, 0.08), (4.72, -0.12, 0.08)])
+        # Steps 5..8: a fresh real jump over the bar (even with legacy takeoff_rewarded already True) succeeds in physical tracker!
+        for x in (4.85, 4.95, 5.10):
+            env.robot.pos[0] = torch.tensor([x, 0.0, 0.44])
+            _set_feet(env, [(x + 0.08, 0.12, 0.16), (x + 0.08, -0.12, 0.16), (x - 0.08, 0.12, 0.16), (x - 0.08, -0.12, 0.16)])
+            env.step(torch.zeros((1, 12)))
+        self.assertTrue(bool(env.phys_cycle_crossed[0, 0].item()))
+        env.robot.pos[0] = torch.tensor([5.25, 0.0, 0.35])
+        _set_feet(env, [(5.35, 0.12, 0.02), (5.35, -0.12, 0.02), (5.15, 0.12, 0.02), (5.15, -0.12, 0.02)])
         env.step(torch.zeros((1, 12)))
-        self.assertTrue(bool(env.hurdle_takeoff_active[0, 0].item()))
-        self.assertEqual(env.newly_takeoff[0].item(), 0.0)
+        self.assertTrue(bool(env.hurdle_physical_jump_landed[0, 0].item()))
 
     def test_26_airborne_bar_crossing_and_clean_landing_fires_unscaled_event_reward(self) -> None:
         """Crossing bar plane while fully airborne and landing cleanly fires airborne_bar_landing once with full weight 0.25."""
@@ -1009,6 +1022,44 @@ class TestHurdleClearance(unittest.TestCase):
         self.assertFalse(bool(env.hurdle_cycle_airborne_crossed[0, 0].item()))
         self.assertFalse(bool(env.hurdle_strict_jump_landed[0, 0].item()))
         self.assertEqual(env.newly_airborne_bar_landing[0].item(), 0.0)
+
+    def test_28_verified_airborne_clearance_fires_once_unscaled_on_final_clean(self) -> None:
+        """verified_airborne_clearance fires once (full weight 0.25, no dt scaling) ONLY when clean clearance finalizes after physical airborne bar crossing."""
+        env = _build_hurdle_test_env(hurdle_positions=[5.0], hurdle_height_m=0.10)
+        # Pure airborne flight over bar (3 airborne steps, no reliance on takeoff_active)
+        for x in (4.75, 4.92, 5.15):
+            env.robot.pos[0] = torch.tensor([x, 0.0, 0.44])
+            env.robot.vel[0] = torch.tensor([1.4, 0.0, 0.0])
+            _set_feet(env, [(x + 0.08, 0.12, 0.17), (x + 0.08, -0.12, 0.17), (x - 0.08, 0.12, 0.17), (x - 0.08, -0.12, 0.17)])
+            env.step(torch.zeros((1, 12)))
+        self.assertTrue(bool(env.phys_cycle_crossed[0, 0].item()))
+        self.assertEqual(env.newly_verified_airborne_clearance[0].item(), 0.0)
+
+        # Touchdown after bar -> hurdle_physical_jump_landed becomes True, but verified_airborne_clearance waits for 15-step clean confirmation
+        env.robot.pos[0] = torch.tensor([5.25, 0.0, 0.35])
+        _set_feet(env, [(5.35, 0.12, 0.02), (5.35, -0.12, 0.02), (5.15, 0.12, 0.02), (5.15, -0.12, 0.02)])
+        env.step(torch.zeros((1, 12)))
+        self.assertTrue(bool(env.hurdle_physical_jump_landed[0, 0].item()))
+        self.assertFalse(bool(env.hurdle_cleared[0, 0].item()))
+        self.assertEqual(env.newly_verified_airborne_clearance[0].item(), 0.0)
+
+        # Complete remaining 13 stable steps (1st was x=5.15, 2nd was x=5.25 -> step 15 finalizes clean clearance!)
+        fired_total = 0.0
+        for _ in range(14):
+            env.robot.pos[0, 0] += 0.03
+            env.step(torch.zeros((1, 12)))
+            _, terms = compute_rewards(env, env.reward_weights)
+            fired_total += terms["verified_airborne_clearance"].item()
+
+        self.assertTrue(bool(env.hurdle_cleared[0, 0].item()))
+        self.assertTrue(bool(env.hurdle_verified_rewarded[0, 0].item()))
+        self.assertAlmostEqual(fired_total, 0.25, places=6)
+
+        # Verify reset clears independent physical tracker state
+        env.reset_idx(torch.tensor([0], dtype=torch.long))
+        self.assertFalse(bool(env.hurdle_physical_jump_landed.any().item()))
+        self.assertFalse(bool(env.hurdle_verified_rewarded.any().item()))
+        self.assertFalse(bool(env.phys_cycle_active.any().item()))
 
 
 if __name__ == "__main__":

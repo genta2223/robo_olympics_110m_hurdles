@@ -406,6 +406,16 @@ class HurdleEnv:
         self.hurdle_airborne_bar_landing_rewarded = torch.zeros(
             (self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool
         )
+        # Independent physical flight cycle tracker (decoupled from takeoff_active / *_rewarded)
+        self.phys_cycle_active = torch.zeros((self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool)
+        self.phys_cycle_crossed = torch.zeros((self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool)
+        self.phys_cycle_steps = torch.zeros((self.num_envs, self.num_hurdles), device=self.device, dtype=torch.long)
+        self.hurdle_physical_jump_landed = torch.zeros(
+            (self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool
+        )
+        self.hurdle_verified_rewarded = torch.zeros(
+            (self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool
+        )
         self.hurdle_jump_cleared = torch.zeros((self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool)
         self.hurdle_takeoff_rewarded = torch.zeros(
             (self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool
@@ -434,6 +444,7 @@ class HurdleEnv:
         self.newly_takeoff = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.newly_flight = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.newly_airborne_bar_landing = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
+        self.newly_verified_airborne_clearance = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.newly_foot_clearance_score = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.newly_foot_worst_margin_score = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.step_foot_approach_score = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
@@ -594,6 +605,7 @@ class HurdleEnv:
         self.newly_takeoff.zero_()
         self.newly_flight.zero_()
         self.newly_airborne_bar_landing.zero_()
+        self.newly_verified_airborne_clearance.zero_()
         self.newly_foot_clearance_score.zero_()
         self.newly_foot_worst_margin_score.zero_()
         self.step_foot_approach_score.zero_()
@@ -848,6 +860,7 @@ class HurdleEnv:
             self.newly_airborne_bar_landing += newly_abl.to(dtype=torch.float32)
 
             # Expire takeoff cycle if landed, timed out, touched down before flight, or flight too long
+            # (Legacy v5 behavior preserved: do NOT clear hurdle_jump_flight_achieved / hurdle_jump_landed)
             cycle_expired = (
                 landing_event
                 | flight_too_long
@@ -862,16 +875,43 @@ class HurdleEnv:
             )
             self.hurdle_takeoff_active[:, h_idx] &= ~cycle_expired
 
-            # If cycle expired without valid_cycle_landing, reset cycle state to allow fresh re-takeoff
-            # (keep *_rewarded flags intact per hurdle to prevent double reward farming)
-            failed_cycle = cycle_expired & (~valid_cycle_landing)
-            self.hurdle_cycle_airborne_crossed[:, h_idx] &= ~failed_cycle
-            self.hurdle_jump_flight_achieved[:, h_idx] &= ~failed_cycle
-            self.hurdle_jump_landed[:, h_idx] &= ~failed_cycle
-            self.hurdle_flight_steps[:, h_idx] = torch.where(
-                failed_cycle,
-                torch.zeros_like(self.hurdle_flight_steps[:, h_idx]),
-                self.hurdle_flight_steps[:, h_idx],
+            # 3b. Independent physical flight cycle tracker (purely from all-feet airborne state)
+            self.phys_cycle_active[:, h_idx] |= all_airborne_now
+            self.phys_cycle_steps[:, h_idx] = torch.where(
+                all_airborne_now,
+                self.phys_cycle_steps[:, h_idx] + 1,
+                self.phys_cycle_steps[:, h_idx],
+            )
+            bar_cross = (self.last_base_pos_x < hx) & (robot_x >= hx) & (robot_x > self.last_base_pos_x)
+            cross_alpha = torch.clamp(
+                (hx - self.last_base_pos_x) / torch.clamp(robot_x - self.last_base_pos_x, min=1e-6),
+                0.0,
+                1.0,
+            )
+            foot_z_at_cross = self.prev_foot_pos[:, :, 2] + cross_alpha.unsqueeze(1) * (
+                self.foot_pos[:, :, 2] - self.prev_foot_pos[:, :, 2]
+            )
+            all_feet_air_at_cross = (foot_z_at_cross > self.foot_contact_height_thresh).all(dim=1)
+            phys_cross_now = self.phys_cycle_active[:, h_idx] & bar_cross & all_feet_air_at_cross & (~contacted_now)
+            self.phys_cycle_crossed[:, h_idx] |= phys_cross_now
+
+            flight_end = all_airborne_prev & (~all_airborne_now)
+            phys_valid_landing = (
+                flight_end
+                & self.phys_cycle_active[:, h_idx]
+                & self.phys_cycle_crossed[:, h_idx]
+                & (self.phys_cycle_steps[:, h_idx] >= self.min_flight_steps)
+                & (self.phys_cycle_steps[:, h_idx] <= self.max_flight_steps)
+                & (~self.hurdle_contacted[:, h_idx])
+                & (~self.hurdle_failed[:, h_idx])
+            )
+            self.hurdle_physical_jump_landed[:, h_idx] |= phys_valid_landing
+            self.phys_cycle_active[:, h_idx] &= ~flight_end
+            self.phys_cycle_crossed[:, h_idx] &= ~flight_end
+            self.phys_cycle_steps[:, h_idx] = torch.where(
+                flight_end,
+                torch.zeros_like(self.phys_cycle_steps[:, h_idx]),
+                self.phys_cycle_steps[:, h_idx],
             )
 
             # 4. Geometric pass: all 4 feet passed validly AND currently > hurdle_x + 0.05
@@ -938,12 +978,23 @@ class HurdleEnv:
                     0.5 * posture_score + 0.5 * vel_score
                 )
 
-            # H03 + HIGH-04: jump_clearance requires single-cycle takeoff + flight + landing + strict clearance
+            # H03 + HIGH-04: legacy jump_clearance (protected +3.0)
             newly_jump_cleared = (
                 newly_cleared & self.hurdle_jump_flight_achieved[:, h_idx] & self.hurdle_jump_landed[:, h_idx]
             )
             self.hurdle_jump_cleared[:, h_idx] |= newly_jump_cleared
             self.newly_jump_cleared_count += newly_jump_cleared.long()
+
+            # Independent verified_airborne_clearance (max once per hurdle, fires when finalized clean + physical jump)
+            verified_now = (
+                self.hurdle_cleared[:, h_idx]
+                & self.hurdle_physical_jump_landed[:, h_idx]
+                & (~self.hurdle_contacted[:, h_idx])
+                & (~self.hurdle_failed[:, h_idx])
+                & (~self.hurdle_verified_rewarded[:, h_idx])
+            )
+            self.hurdle_verified_rewarded[:, h_idx] |= verified_now
+            self.newly_verified_airborne_clearance += verified_now.to(dtype=torch.float32)
 
             # 6. Phase-based penalty relaxation (uses shaping_active so contact step doesn't snap penalties back)
             in_jump_phase = shaping_active & (
@@ -1196,6 +1247,11 @@ class HurdleEnv:
             self.hurdle_cycle_airborne_crossed[envs_idx] = False
             self.hurdle_strict_jump_landed[envs_idx] = False
             self.hurdle_airborne_bar_landing_rewarded[envs_idx] = False
+            self.phys_cycle_active[envs_idx] = False
+            self.phys_cycle_crossed[envs_idx] = False
+            self.phys_cycle_steps[envs_idx] = 0
+            self.hurdle_physical_jump_landed[envs_idx] = False
+            self.hurdle_verified_rewarded[envs_idx] = False
             self.hurdle_jump_cleared[envs_idx] = False
             self.hurdle_takeoff_rewarded[envs_idx] = False
             self.hurdle_takeoff_active[envs_idx] = False
@@ -1209,6 +1265,7 @@ class HurdleEnv:
         self.newly_takeoff[envs_idx] = 0.0
         self.newly_flight[envs_idx] = 0.0
         self.newly_airborne_bar_landing[envs_idx] = 0.0
+        self.newly_verified_airborne_clearance[envs_idx] = 0.0
         self.newly_foot_clearance_score[envs_idx] = 0.0
         self.newly_foot_worst_margin_score[envs_idx] = 0.0
         self.step_foot_approach_score[envs_idx] = 0.0
