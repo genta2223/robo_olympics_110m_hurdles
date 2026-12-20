@@ -11,7 +11,7 @@ import os
 import re
 import shutil
 import sys
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 # Configure headless EGL rendering on Linux / Colab when no X display is attached
 if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
@@ -118,6 +118,46 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def save_keyframes_grid(
+    frames: List[np.ndarray],
+    png_path: str,
+    run_id: str,
+    video_fps: int = 50,
+    num_frames: int = 12,
+    cols: int = 4,
+) -> bool:
+    """Save an evenly spaced contact-sheet PNG of keyframes from RGB video frames."""
+    if not frames:
+        return False
+    try:
+        n_total = len(frames)
+        k = min(max(1, num_frames), n_total)
+        indices = np.linspace(0, n_total - 1, k, dtype=int).tolist()
+        n_cols = min(cols, k)
+        n_rows = int(math.ceil(k / n_cols))
+
+        fig, axes = plt.subplots(n_rows, n_cols, figsize=(3.6 * n_cols, 2.7 * n_rows), dpi=120)
+        axes_arr = np.atleast_1d(axes).ravel()
+        fps_safe = max(int(video_fps), 1)
+        for ax_idx, ax in enumerate(axes_arr):
+            if ax_idx < len(indices):
+                f_idx = indices[ax_idx]
+                ax.imshow(frames[f_idx])
+                ax.set_title(f"t={f_idx / fps_safe:.2f}s (f={f_idx})", fontsize=8)
+            ax.axis("off")
+
+        fig.suptitle(f"Keyframes | {run_id}", fontsize=10)
+        fig.tight_layout()
+        os.makedirs(os.path.dirname(os.path.abspath(png_path)), exist_ok=True)
+        fig.savefig(png_path)
+        plt.close(fig)
+        print(f"[eval] Saved keyframes contact sheet ({k} frames): {png_path}")
+        return True
+    except Exception as exc:
+        print(f"[eval] WARNING: Failed to generate keyframes PNG ({png_path}): {exc}")
+        return False
+
+
 def _record_single_episode_video(
     cfg: Dict[str, Any],
     train_cfg: Dict[str, Any],
@@ -128,7 +168,9 @@ def _record_single_episode_video(
     device: str,
     randomize_reset: bool,
     max_attempts: int = 5,
-) -> None:
+    keyframes_path: Optional[str] = None,
+    run_id: str = "",
+) -> Tuple[bool, bool]:
     """Record 1 representative episode (retries up to max_attempts to capture a goal-success or longest run)."""
     vid_env = HurdleEnv(
         cfg=cfg,
@@ -183,19 +225,30 @@ def _record_single_episode_video(
             best_dist = dist
             chosen_attempt = attempt
 
+    mp4_saved = False
+    keyframes_saved = False
     if best_frames:
         os.makedirs(os.path.dirname(mp4_path), exist_ok=True)
         imageio.mimsave(mp4_path, best_frames, fps=video_fps)
+        mp4_saved = True
         status = "SUCCESS" if best_finished else f"best_dist={best_dist:.2f}m"
         print(
             f"[eval] Saved headless MP4 video (attempt {chosen_attempt}/{max_attempts}, {status}, "
             f"{len(best_frames)} frames @ {video_fps} fps): {mp4_path}"
         )
+        if keyframes_path:
+            keyframes_saved = save_keyframes_grid(
+                frames=best_frames,
+                png_path=keyframes_path,
+                run_id=run_id or os.path.basename(mp4_path),
+                video_fps=video_fps,
+            )
 
     del vid_runner, vid_env
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
+    return mp4_saved, keyframes_saved
 
 
 def main() -> None:
@@ -534,9 +587,12 @@ def main() -> None:
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
+    mp4_path = os.path.join(args.run_dir, f"{args.run_id}_eval.mp4")
+    keyframes_path = os.path.join(args.run_dir, f"{args.run_id}_keyframes.png")
+    mp4_saved = False
+    keyframes_saved = False
     if record_video:
-        mp4_path = os.path.join(args.run_dir, f"{args.run_id}_eval.mp4")
-        _record_single_episode_video(
+        mp4_saved, keyframes_saved = _record_single_episode_video(
             cfg=cfg,
             train_cfg=train_cfg,
             ckpt_path=ckpt_path,
@@ -545,6 +601,8 @@ def main() -> None:
             video_fps=video_fps,
             device=device,
             randomize_reset=randomize_reset,
+            keyframes_path=keyframes_path,
+            run_id=args.run_id,
         )
 
     denom = max(num_episodes, 1)
@@ -697,6 +755,10 @@ def main() -> None:
         shutil.copy2(audit_json_path, os.path.join(args.audit_inbox_dir, f"{args.run_id}_summary.json"))
         if curve_generated:
             shutil.copy2(audit_png_path, os.path.join(args.audit_inbox_dir, f"{args.run_id}_learning_curve.png"))
+        if mp4_saved and os.path.exists(mp4_path):
+            shutil.copy2(mp4_path, os.path.join(args.audit_inbox_dir, f"{args.run_id}_eval.mp4"))
+        if keyframes_saved and os.path.exists(keyframes_path):
+            shutil.copy2(keyframes_path, os.path.join(args.audit_inbox_dir, f"{args.run_id}_keyframes.png"))
         print(f"[eval] Copied audit artifacts to inbox: {args.audit_inbox_dir}")
 
     print(f"[eval] Saved audit summary JSON: {audit_json_path}")
