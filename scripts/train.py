@@ -389,9 +389,10 @@ def install_residual_actor_critic(
     target_lr: float,
     output_dir: Optional[str] = None,
     audit_inbox_dir: Optional[str] = None,
+    run_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Install frozen-parent + trainable-residual ActorCritic onto runner and rebuild Adam optimizer."""
-    from models.residual_actor_critic import ResidualActorCritic
+    """Install frozen-parent + trainable-residual (or frozen-complete-teacher gated v3.1) ActorCritic."""
+    from models.residual_actor_critic import GatedSecondResidualActorCritic, ResidualActorCritic
 
     res_cfg = cfg.get("residual_policy", {}) or {}
     ppo_cfg = cfg.get("ppo", {}) or {}
@@ -402,6 +403,73 @@ def install_residual_actor_critic(
     residual_scale = float(res_cfg.get("residual_scale", 0.50))
     parent_ref_h = float(res_cfg.get("parent_ref_height_m", 0.10))
     init_noise_std = float(ppo_cfg.get("init_noise_std", 0.5))
+
+    if bool(res_cfg.get("freeze_complete_teacher", False)):
+        gated_ac = GatedSecondResidualActorCritic(
+            num_obs=int(env.num_obs),
+            parent_obs_dim=parent_obs_dim,
+            num_actions=int(env.num_actions),
+            parent_hidden_dims=parent_hidden,
+            teacher_residual_hidden_dims=res_hidden,
+            adapter_hidden_dims=tuple(res_cfg.get("adapter_hidden_dims", [256, 256, 128])),
+            gate_hidden_dims=tuple(res_cfg.get("gate_hidden_dims", [128, 64])),
+            critic_hidden_dims=critic_hidden,
+            init_noise_std=init_noise_std,
+            teacher_residual_scale=residual_scale,
+            adapter_residual_scale=float(res_cfg.get("adapter_residual_scale", 1.00)),
+            parent_ref_height_m=parent_ref_h,
+            adapter_sole_z_mode=str(res_cfg.get("adapter_sole_z_mode", "absolute_unclipped")),
+            gate_enabled=bool(res_cfg.get("gate_enabled", True)),
+            gate_initial_bias=float(res_cfg.get("gate_initial_bias", 0.0)),
+        ).to(device)
+
+        ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
+        equiv = gated_ac.load_teacher_checkpoint(ckpt_path, device=device)
+        teacher_sha = equiv.get("teacher_sha256") or _sha256_file(ckpt_path)
+        if not teacher_sha:
+            raise RuntimeError(f"Failed to compute teacher_sha256 for {ckpt_path}")
+
+        if hasattr(runner.alg, "actor_critic"):
+            runner.alg.actor_critic = gated_ac
+        if hasattr(runner.alg, "policy"):
+            runner.alg.policy = gated_ac
+        runner.current_learning_iteration = int(ckpt.get("iter", 0))
+
+        trainable_params = list(gated_ac.trainable_parameters())
+        teacher_param_ids = {id(p) for p in gated_ac.teacher.parameters()}
+        if any(id(p) in teacher_param_ids for p in trainable_params):
+            raise RuntimeError("Frozen teacher parameter leaked into trainable optimizer parameters!")
+        runner.alg.optimizer = torch.optim.Adam(trainable_params, lr=target_lr)
+        if hasattr(runner.alg, "learning_rate"):
+            runner.alg.learning_rate = target_lr
+        runner._teacher_snapshot = gated_ac.snapshot_teacher_params()
+
+        equiv_report = {
+            **equiv,
+            "run_id": run_id,
+            "teacher_checkpoint": os.path.basename(ckpt_path),
+            "teacher_sha256": teacher_sha,
+            "loaded_mode": "frozen_residual_teacher",
+            "optimizer_state_count": len(runner.alg.optimizer.state),
+        }
+        print(
+            f"[train] Installed GatedSecondResidualActorCritic (teacher={equiv_report['teacher_checkpoint']}, "
+            f"sole_mode={gated_ac.adapter_sole_z_mode}, gate={gated_ac.gate_enabled}, "
+            f"scale={gated_ac.adapter_residual_scale}, init_gate={equiv_report['initial_gate_mean']:.4f}, "
+            f"max_diff={equiv_report['max_abs_actor_diff']:.3e}, frozen_teacher_params={equiv_report['frozen_teacher_param_count']})"
+        )
+        if output_dir:
+            os.makedirs(output_dir, exist_ok=True)
+            fname = "stage3a_v31_transfer_equivalence.json"
+            with open(os.path.join(output_dir, fname), "w", encoding="utf-8", newline="\n") as f:
+                json.dump(equiv_report, f, indent=2)
+                f.write("\n")
+            if audit_inbox_dir:
+                os.makedirs(audit_inbox_dir, exist_ok=True)
+                with open(os.path.join(audit_inbox_dir, fname), "w", encoding="utf-8", newline="\n") as f:
+                    json.dump(equiv_report, f, indent=2)
+                    f.write("\n")
+        return equiv_report
 
     residual_ac = ResidualActorCritic(
         num_obs=int(env.num_obs),
@@ -779,6 +847,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-iterations", type=int, default=None, help="Override PPO max_iterations.")
     parser.add_argument("--num-envs", type=int, default=None, help="Override parallel env count.")
     parser.add_argument("--resume", type=str, default=None, help="Optional checkpoint .pt path to resume from.")
+    parser.add_argument("--teacher-checkpoint", type=str, default=None, help="Alias for --resume (v3.1 frozen teacher).")
     parser.add_argument("--reset-optimizer", action="store_true", help="Clear Adam optimizer state after resume.")
     parser.add_argument("--audit-inbox-dir", type=str, default=None, help="Optional Drive audit_inbox directory.")
     parser.add_argument("--device", type=str, default=None, help="Torch device (default: cuda:0 if available).")
@@ -787,6 +856,8 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
+    if args.teacher_checkpoint and not args.resume:
+        args.resume = args.teacher_checkpoint
     with open(args.config, "r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
 
@@ -884,6 +955,7 @@ def main() -> None:
                 target_lr=target_lr,
                 output_dir=output_dir,
                 audit_inbox_dir=args.audit_inbox_dir,
+                run_id=run_id,
             )
             expanded = True
             optimizer_state_count = len(runner.alg.optimizer.state)
@@ -1022,6 +1094,14 @@ def main() -> None:
 
     final_std = float(get_action_noise_std(runner))
     run_meta["final_action_noise_std"] = round(final_std, 6)
+    if hasattr(runner, "_teacher_snapshot"):
+        pol_after = _get_policy_module(runner)
+        if hasattr(pol_after, "count_teacher_param_changes"):
+            n_changed = int(pol_after.count_teacher_param_changes(runner._teacher_snapshot))
+            run_meta["teacher_changed_params"] = n_changed
+            if n_changed != 0:
+                raise RuntimeError(f"Frozen teacher parameters mutated during training: {n_changed} tensors changed!")
+            print("[train] Verified frozen teacher immutability after training: teacher_changed_params=0")
     with open(os.path.join(output_dir, "run_metadata.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(run_meta, f, indent=2)
         f.write("\n")

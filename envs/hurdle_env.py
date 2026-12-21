@@ -507,6 +507,7 @@ class HurdleEnv:
             (self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool
         )
         self.newly_route_quality_progress = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
+        self.newly_approach_route_quality = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.newly_passage_speed_bonus = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.newly_recovery_bonus = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.last_terminal_reason = torch.zeros(self.num_envs, device=self.device, dtype=torch.long)
@@ -746,6 +747,8 @@ class HurdleEnv:
             self.newly_limbo_speed_bonus.zero_()
         if hasattr(self, "newly_route_quality_progress"):
             self.newly_route_quality_progress.zero_()
+            if hasattr(self, "newly_approach_route_quality"):
+                self.newly_approach_route_quality.zero_()
             self.newly_passage_speed_bonus.zero_()
             self.newly_recovery_bonus.zero_()
         self.newly_foot_clearance_score.zero_()
@@ -1274,6 +1277,21 @@ class HurdleEnv:
                     self.newly_route_quality_progress += torch.where(
                         in_rqp, q_best * (mono_dx / 1.80), torch.zeros_like(q_best)
                     )
+
+                # Stage 3A-v3.1: early approach_route_quality in dx in [0.40, 1.50]m (anti-loitering, speed-gated)
+                if hasattr(self, "newly_approach_route_quality"):
+                    in_arq = active & (dx_to_hurdle >= 0.40) & (dx_to_hurdle <= 1.50) & (mono_dx > 0.0)
+                    if in_arq.any():
+                        pred_top = self.body_top_z + 0.08 * torch.clamp(self.body_top_vz, -3.0, 3.0)
+                        under_m = bar_bot_vec - pred_top
+                        q_u_early = torch.sigmoid((under_m - 0.015) / 0.040)
+                        min_foot_bot_e = (self.foot_pos[:, :, 2] - self.foot_radius).amin(dim=1)
+                        q_o_early = torch.sigmoid((min_foot_bot_e - bar_top_vec - 0.015) / 0.040)
+                        q_early = torch.maximum(q_u_early, q_o_early)
+                        speed_gate = torch.clamp((vx - 0.60) / 0.80, 0.0, 1.0)
+                        self.newly_approach_route_quality += torch.where(
+                            in_arq, q_early * speed_gate * (mono_dx / 1.10), torch.zeros_like(q_early)
+                        )
 
             if ah_on and bar_ctr_vec is not None and hasattr(self, "hurdle_cross_base_z"):
                 cross_bz = self.hurdle_cross_base_z[:, h_idx]
@@ -2104,6 +2122,8 @@ class HurdleEnv:
             self.newly_limbo_speed_bonus[envs_idx] = 0.0
         if hasattr(self, "newly_route_quality_progress"):
             self.newly_route_quality_progress[envs_idx] = 0.0
+            if hasattr(self, "newly_approach_route_quality"):
+                self.newly_approach_route_quality[envs_idx] = 0.0
             self.newly_passage_speed_bonus[envs_idx] = 0.0
             self.newly_recovery_bonus[envs_idx] = 0.0
         self.newly_foot_clearance_score[envs_idx] = 0.0

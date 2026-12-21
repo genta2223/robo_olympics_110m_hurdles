@@ -25,6 +25,7 @@ EVENT_REWARD_NAMES = frozenset(
         "jump_clearance_bonus",
         "limbo_speed_bonus",
         "route_quality_progress",
+        "approach_route_quality",
         "passage_speed_bonus",
         "recovery_bonus",
         "hurdle_contact",
@@ -247,6 +248,14 @@ def reward_route_quality_progress(env: HurdleEnv) -> torch.Tensor:
     return buf
 
 
+def reward_approach_route_quality(env: HurdleEnv) -> torch.Tensor:
+    """Early approach (dx in [0.40, 1.50]m) progress- & speed-gated route quality (unscaled by dt)."""
+    buf = getattr(env, "newly_approach_route_quality", None)
+    if buf is None:
+        return torch.zeros_like(env.rew_buf)
+    return buf
+
+
 def reward_passage_speed_bonus(env: HurdleEnv) -> torch.Tensor:
     """One-shot speed-retention bonus on finalized clean clearance (over or under, unscaled by dt)."""
     buf = getattr(env, "newly_passage_speed_bonus", None)
@@ -343,6 +352,7 @@ REWARD_REGISTRY: Dict[str, Callable[["HurdleEnv"], torch.Tensor]] = {
     "limbo_speed_bonus": reward_limbo_speed_bonus,
     "limbo_crouch_shaping": reward_limbo_crouch_shaping,
     "route_quality_progress": reward_route_quality_progress,
+    "approach_route_quality": reward_approach_route_quality,
     "passage_speed_bonus": reward_passage_speed_bonus,
     "recovery_bonus": reward_recovery_bonus,
     "hurdle_contact": reward_hurdle_contact,
