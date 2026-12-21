@@ -208,13 +208,17 @@ EXPANDABLE_FIRST_LAYER_KEYS = frozenset({"actor.0.weight", "critic.0.weight"})
 def expand_state_dict_obs_dim(
     ckpt_state_dict: Dict[str, torch.Tensor],
     target_state_dict: Dict[str, torch.Tensor],
+    fold_constant_flat_inputs: bool = False,
 ) -> Tuple[Dict[str, torch.Tensor], List[str]]:
-    """Zero-pad input columns of actor.0.weight and critic.0.weight when transferring smaller obs dim (e.g. 78 -> 84).
+    """Zero-pad input columns of actor.0.weight and critic.0.weight when transferring smaller obs dim.
 
-    Preserves exact functional equivalence for all existing observation columns.
+    When `fold_constant_flat_inputs=True` (Stage 1 53-dim -> v4.1 96-dim), folds the constant flat-track
+    col 50 (=1.0) contribution into `*.0.bias` and zeroes cols 50:53 and 53:, so expanded policy output
+    is mathematically identical to flat Stage 1 parent even when cols 50..52 carry real hurdle values.
     """
     adapted: Dict[str, torch.Tensor] = {}
     expanded_keys: List[str] = []
+    folded_bias_deltas: Dict[str, torch.Tensor] = {}
 
     for k, target_tensor in target_state_dict.items():
         if k not in ckpt_state_dict:
@@ -231,14 +235,26 @@ def expand_state_dict_obs_dim(
             and src_tensor.shape[1] < target_tensor.shape[1]
         ):
             new_w = torch.zeros_like(target_tensor)
-            new_w[:, : src_tensor.shape[1]] = src_tensor.to(device=target_tensor.device, dtype=target_tensor.dtype)
+            src_dev = src_tensor.to(device=target_tensor.device, dtype=target_tensor.dtype)
+            if fold_constant_flat_inputs and src_tensor.shape[1] == 53:
+                new_w[:, :50] = src_dev[:, :50]
+                # Cols 50:53 and 53: remain strictly 0.0; fold col 50 weight into bias
+                bias_key = k.replace(".weight", ".bias")
+                folded_bias_deltas[bias_key] = src_dev[:, 50].clone()
+                expanded_keys.append(f"{k}:{tuple(src_tensor.shape)}->{tuple(target_tensor.shape)}[folded_50]")
+            else:
+                new_w[:, : src_tensor.shape[1]] = src_dev
+                expanded_keys.append(f"{k}:{tuple(src_tensor.shape)}->{tuple(target_tensor.shape)}")
             adapted[k] = new_w
-            expanded_keys.append(f"{k}:{tuple(src_tensor.shape)}->{tuple(target_tensor.shape)}")
         else:
             raise ValueError(
                 f"Incompatible tensor shape for '{k}': checkpoint {tuple(src_tensor.shape)} "
                 f"vs target {tuple(target_tensor.shape)}"
             )
+
+    for bias_key, delta in folded_bias_deltas.items():
+        if bias_key in adapted:
+            adapted[bias_key] = adapted[bias_key] + delta.to(device=adapted[bias_key].device, dtype=adapted[bias_key].dtype)
 
     return adapted, expanded_keys
 
@@ -269,10 +285,11 @@ def load_checkpoint_with_obs_expansion(
     reset_optimizer: bool = False,
     output_dir: Optional[str] = None,
     audit_inbox_dir: Optional[str] = None,
+    fold_constant_flat_inputs: bool = False,
 ) -> Tuple[bool, Optional[Dict[str, Any]]]:
     """Load checkpoint into runner, zero-padding actor.0/critic.0 weights if obs dim expanded.
 
-    Supports matched optimizer state reset (`optimizer.state.clear()`) for both same-dim and expanded-dim resumes.
+    Supports matched optimizer state reset (`optimizer.state.clear()`) and Stage 3A-v4.1 constant-col folding.
     Returns (expanded: bool, transfer_report: Optional[dict]).
     """
     policy = _get_policy_module(runner)
@@ -293,7 +310,11 @@ def load_checkpoint_with_obs_expansion(
             print(f"[train] Cleared Adam optimizer state for same-dim resume (state_count={opt_state_count})")
         return False, None
 
-    adapted_sd, expanded_keys = expand_state_dict_obs_dim(ckpt_model_sd, target_sd)
+    adapted_sd, expanded_keys = expand_state_dict_obs_dim(
+        ckpt_model_sd,
+        target_sd,
+        fold_constant_flat_inputs=fold_constant_flat_inputs,
+    )
     policy.load_state_dict(adapted_sd, strict=True)
     runner.current_learning_iteration = int(ckpt.get("iter", 0))
     opt_state_count = 0
@@ -302,19 +323,41 @@ def load_checkpoint_with_obs_expansion(
         opt_state_count = len(runner.alg.optimizer.state)
     print(f"[train] Expanded checkpoint obs dimensions (fresh Adam optimizer, state_count={opt_state_count}): {expanded_keys}")
 
-    # Verify exact functional equivalence (parent src_obs -> expanded dst_obs with non-zero trailing dims)
+    # Verify exact functional equivalence
     src_dim = int(ckpt_model_sd["actor.0.weight"].shape[1])
     dst_dim = int(target_sd["actor.0.weight"].shape[1])
     gen = torch.Generator(device="cpu")
     gen.manual_seed(23084)
     obs_src = torch.randn((32, src_dim), generator=gen, dtype=torch.float32).to(device=device)
     extra_rand = torch.randn((32, dst_dim - src_dim), generator=gen, dtype=torch.float32).to(device=device)
-    obs_dst_zero = torch.cat([obs_src, torch.zeros_like(extra_rand)], dim=-1)
-    obs_dst_rand = torch.cat([obs_src, extra_rand], dim=-1)
+    if fold_constant_flat_inputs and src_dim == 53:
+        # Realistic hurdle observations (virtual 42cm, real 42cm, real 46cm) with non-[1,0,0] cols 50..52
+        obs_flat_ref = obs_src.clone()
+        obs_flat_ref[:, 50] = 1.0
+        obs_flat_ref[:, 51] = 0.0
+        obs_flat_ref[:, 52] = 0.0
+
+        obs_dst_zero = torch.cat([obs_flat_ref, torch.zeros_like(extra_rand)], dim=-1)
+        obs_dst_rand = torch.cat([obs_src, extra_rand], dim=-1)
+        # Inject realistic non-[1,0,0] hurdle observations into cols 50..52
+        obs_dst_rand[:10, 50] = 0.15
+        obs_dst_rand[:10, 51] = 0.42
+        obs_dst_rand[:10, 52] = 1.0
+        obs_dst_rand[10:20, 50] = 0.05
+        obs_dst_rand[10:20, 51] = 0.42
+        obs_dst_rand[10:20, 52] = 1.0
+        obs_dst_rand[20:, 50] = 0.02
+        obs_dst_rand[20:, 51] = 0.46
+        obs_dst_rand[20:, 52] = 1.0
+        ref_in_53 = obs_flat_ref
+    else:
+        obs_dst_zero = torch.cat([obs_src, torch.zeros_like(extra_rand)], dim=-1)
+        obs_dst_rand = torch.cat([obs_src, extra_rand], dim=-1)
+        ref_in_53 = obs_src
 
     with torch.no_grad():
-        parent_act = _forward_mlp_from_sd(ckpt_model_sd, "actor", obs_src)
-        parent_val = _forward_mlp_from_sd(ckpt_model_sd, "critic", obs_src)
+        parent_act = _forward_mlp_from_sd(ckpt_model_sd, "actor", ref_in_53)
+        parent_val = _forward_mlp_from_sd(ckpt_model_sd, "critic", ref_in_53)
         child_act_zero = policy.act_inference(obs_dst_zero) if hasattr(policy, "act_inference") else _forward_mlp_from_sd(policy.state_dict(), "actor", obs_dst_zero)
         child_act_rand = policy.act_inference(obs_dst_rand) if hasattr(policy, "act_inference") else _forward_mlp_from_sd(policy.state_dict(), "actor", obs_dst_rand)
         child_val_rand = policy.evaluate(obs_dst_rand) if hasattr(policy, "evaluate") else _forward_mlp_from_sd(policy.state_dict(), "critic", obs_dst_rand)
@@ -322,6 +365,11 @@ def load_checkpoint_with_obs_expansion(
         max_actor_diff_zero = float(torch.max(torch.abs(parent_act - child_act_zero)).item())
         max_actor_diff_rand = float(torch.max(torch.abs(parent_act - child_act_rand)).item())
         max_critic_diff_rand = float(torch.max(torch.abs(parent_val - child_val_rand)).item())
+
+        unfolded_actor_diff = None
+        if fold_constant_flat_inputs and src_dim == 53:
+            unfolded_act = _forward_mlp_from_sd(ckpt_model_sd, "actor", obs_dst_rand[:, :53])
+            unfolded_actor_diff = float(torch.max(torch.abs(parent_act - unfolded_act)).item())
         max_std_diff = 0.0
         if "std" in ckpt_model_sd and hasattr(policy, "std") and isinstance(policy.std, torch.Tensor):
             max_std_diff = float(
@@ -342,6 +390,8 @@ def load_checkpoint_with_obs_expansion(
         "max_abs_actor_diff_rand_pad": max_actor_diff_rand,
         "max_abs_critic_diff_rand_pad": max_critic_diff_rand,
         "max_abs_std_diff": max_std_diff,
+        "fold_constant_flat_inputs": bool(fold_constant_flat_inputs),
+        "unfolded_actor_diff_reference": unfolded_actor_diff,
         "actor_equivalent_1e_6": max(max_actor_diff_zero, max_actor_diff_rand) <= 1e-6,
         "critic_equivalent_1e_6": max_critic_diff_rand <= 1e-6,
         "std_equivalent_1e_7": max_std_diff <= 1e-7,
@@ -370,6 +420,9 @@ def load_checkpoint_with_obs_expansion(
         elif dst_dim == 92:
             out_fnames = ["stage3a_v4_transfer_equivalence.json"]
             inbox_fname = "stage3a_v4_transfer_equivalence.json"
+        elif dst_dim == 96:
+            out_fnames = ["stage3a_v41_transfer_equivalence.json"]
+            inbox_fname = "stage3a_v41_transfer_equivalence.json"
         for fname in out_fnames:
             with open(os.path.join(output_dir, fname), "w", encoding="utf-8", newline="\n") as f:
                 json.dump(report, f, indent=2)
@@ -917,7 +970,8 @@ def main() -> None:
     train_resume_action_std = dict(train_section.get("resume_action_std", {}))
     train_expected_parent_sha256 = train_section.get("expected_parent_sha256")
     train_load_mode = str(train_section.get("load_mode", ""))
-    if train_load_mode == "expand_flat_expert" and (not args.resume or args.resume == "auto"):
+    train_fold_flat = bool(train_section.get("fold_constant_flat_inputs", train_load_mode == "expand_flat_expert_v41"))
+    if train_load_mode in ("expand_flat_expert", "expand_flat_expert_v41") and (not args.resume or args.resume == "auto"):
         args.resume = find_stage1_flat_checkpoint()
 
     # Fail-fast reward_weights registry validation BEFORE Genesis init
@@ -1000,6 +1054,7 @@ def main() -> None:
                 reset_optimizer=train_reset_optimizer,
                 output_dir=output_dir,
                 audit_inbox_dir=args.audit_inbox_dir,
+                fold_constant_flat_inputs=train_fold_flat,
             )
 
             # Step 4: Explicitly override learning_rate from YAML so optimizer doesn't keep stale LR

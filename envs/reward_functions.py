@@ -26,6 +26,7 @@ EVENT_REWARD_NAMES = frozenset(
         "limbo_speed_bonus",
         "route_quality_progress",
         "approach_route_quality",
+        "crouch_peak_excess",
         "passage_speed_bonus",
         "recovery_bonus",
         "hurdle_contact",
@@ -322,6 +323,15 @@ def reward_alive_bonus(env: HurdleEnv) -> torch.Tensor:
 
 def _crouch_zone_targets(env: HurdleEnv) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Return (in_crouch_zone, in_maintain_zone, target_z, ceiling_bot_z) for virtual crouch or real bar."""
+    if getattr(env, "num_obs", 53) == 96 and hasattr(env, "compute_posture_command"):
+        pcmd = env.compute_posture_command()
+        return (
+            pcmd["in_crouch_window"],
+            pcmd["in_maintain_zone"],
+            pcmd["current_target_z"],
+            pcmd["ceiling_bot_z"],
+        )
+
     x = env.base_pos[:, 0]
     nominal_z = torch.full_like(x, float(getattr(env, "base_height_target", 0.32)))
 
@@ -362,8 +372,42 @@ def reward_crouch_height_tracking(env: HurdleEnv) -> torch.Tensor:
     """Continuous speed-gated target base-height tracking in virtual/real crouch zones (scaled by dt)."""
     in_zone, _, target_z, _ = _crouch_zone_targets(env)
     speed_gate = torch.clamp((env.world_lin_vel[:, 0] - 0.60) / 0.80, 0.0, 1.0)
-    track = torch.exp(-(((env.base_pos[:, 2] - target_z) / 0.035) ** 2))
+    width = max(float(getattr(env, "height_tracking_width_m", 0.035)), 1e-4)
+    track = torch.exp(-(((env.base_pos[:, 2] - target_z) / width) ** 2))
     return torch.where(in_zone, track * speed_gate, torch.zeros_like(track))
+
+
+def reward_crouch_height_excess(env: HurdleEnv) -> torch.Tensor:
+    """Continuous smooth-L1 penalty on base_z exceeding current_target_z + 0.005m (scaled by dt)."""
+    in_zone, _, target_z, _ = _crouch_zone_targets(env)
+    exc = torch.relu(env.base_pos[:, 2] - target_z - 0.005) / 0.03
+    val = torch.nn.functional.smooth_l1_loss(exc, torch.zeros_like(exc), reduction="none")
+    return torch.where(in_zone, val, torch.zeros_like(val))
+
+
+def reward_crouch_local_excess(env: HurdleEnv) -> torch.Tensor:
+    """Continuous squared penalty on body_top_z exceeding ceiling_bot_z - 0.015m (scaled by dt)."""
+    in_zone, _, _, ceiling_bot = _crouch_zone_targets(env)
+    body_top = getattr(env, "body_top_z", env.base_pos[:, 2] + 0.08)
+    exc = torch.relu(body_top + 0.015 - ceiling_bot) / 0.03
+    val = torch.clamp(exc ** 2, 0.0, 4.0)
+    return torch.where(in_zone, val, torch.zeros_like(val))
+
+
+def reward_crouch_peak_excess(env: HurdleEnv) -> torch.Tensor:
+    """One-shot monotonic increment of peak headroom excess in crouch window (EVENT_REWARD_NAMES, unscaled by dt)."""
+    buf = getattr(env, "newly_crouch_peak_excess", None)
+    if buf is None:
+        return torch.zeros_like(env.rew_buf)
+    return buf
+
+
+def reward_crouch_speed_tracking(env: HurdleEnv) -> torch.Tensor:
+    """Continuous joint speed (1.60 m/s) + crouch target height tracking (scaled by dt)."""
+    in_zone, _, target_z, _ = _crouch_zone_targets(env)
+    vx_track = torch.exp(-(((env.world_lin_vel[:, 0] - 1.60) / 0.35) ** 2))
+    z_track = torch.exp(-(((env.base_pos[:, 2] - target_z) / 0.025) ** 2))
+    return torch.where(in_zone, vx_track * z_track, torch.zeros_like(vx_track))
 
 
 def reward_crouch_clearance_quality(env: HurdleEnv) -> torch.Tensor:
@@ -434,6 +478,10 @@ REWARD_REGISTRY: Dict[str, Callable[["HurdleEnv"], torch.Tensor]] = {
     "out_of_lane_penalty": reward_out_of_lane_penalty,
     "alive_bonus": reward_alive_bonus,
     "crouch_height_tracking": reward_crouch_height_tracking,
+    "crouch_height_excess": reward_crouch_height_excess,
+    "crouch_local_excess": reward_crouch_local_excess,
+    "crouch_peak_excess": reward_crouch_peak_excess,
+    "crouch_speed_tracking": reward_crouch_speed_tracking,
     "crouch_clearance_quality": reward_crouch_clearance_quality,
     "crouch_top_vz_sq": reward_crouch_top_vz_sq,
     "crouch_pitch_sq": reward_crouch_pitch_sq,

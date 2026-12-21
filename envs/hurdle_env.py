@@ -197,10 +197,12 @@ class HurdleEnv:
 
         self.num_actions = len(GO2_JOINT_NAMES)
         obs_cfg = cfg.get("observations", {})
-        # Obs: 53, 68, 78, 84, 88, or 92 (Stage 3A-v3 residual)
+        # Obs: 53, 68, 78, 84, 88, 92, or 96 (Stage 3A-v4.1 explicit posture command)
         self.num_obs = int(obs_cfg.get("num_obs", 53))
-        if self.num_obs not in (53, 68, 78, 84, 88, 92):
-            raise ValueError(f"Unsupported observations.num_obs={self.num_obs}; expected 53, 68, 78, 84, 88, or 92.")
+        if self.num_obs not in (53, 68, 78, 84, 88, 92, 96):
+            raise ValueError(
+                f"Unsupported observations.num_obs={self.num_obs}; expected 53, 68, 78, 84, 88, 92, or 96."
+            )
         self.hurdle_target_switch = str(obs_cfg.get("hurdle_target_switch", "clean_confirm"))
         if self.hurdle_target_switch not in ("clean_confirm", "geometric_pass"):
             raise ValueError(
@@ -516,6 +518,11 @@ class HurdleEnv:
         self.virtual_crouch_cfg: Dict[str, Any] = dict(env_cfg.get("virtual_crouch", {}) or {})
         self.virtual_crouch_enabled: bool = bool(self.virtual_crouch_cfg.get("enabled", False))
         self.virtual_crouch_target_z = torch.full((self.num_envs,), 0.32, device=self.device, dtype=torch.float32)
+        self.fixed_virtual_crouch_target_z: Optional[float] = None
+        self.bar_depth_m: float = float(env_cfg.get("bar_depth_m", 0.025))
+        self.height_tracking_width_m: float = float(env_cfg.get("height_tracking_width_m", 0.035))
+        self.crouch_peak_excess_max = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
+        self.newly_crouch_peak_excess = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.hurdle_local_under_overlap_seen = torch.zeros(
             (self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool
         )
@@ -771,6 +778,8 @@ class HurdleEnv:
                 self.newly_approach_route_quality.zero_()
             self.newly_passage_speed_bonus.zero_()
             self.newly_recovery_bonus.zero_()
+        if hasattr(self, "newly_crouch_peak_excess"):
+            self.newly_crouch_peak_excess.zero_()
         self.newly_foot_clearance_score.zero_()
         self.newly_foot_worst_margin_score.zero_()
         self.step_foot_approach_score.zero_()
@@ -818,6 +827,22 @@ class HurdleEnv:
             prev_max_x = self.ep_max_x.clone()
             self.ep_max_x[:] = torch.maximum(self.ep_max_x, robot_x)
             mono_dx = torch.clamp(self.ep_max_x - prev_max_x, 0.0, 0.06)
+
+            # Stage 3A-v4.1: monotonic crouch_peak_excess event buffer (runs for both L0 and L1/L2)
+            if hasattr(self, "newly_crouch_peak_excess") and hasattr(self, "crouch_peak_excess_max"):
+                pcmd = self.compute_posture_command()
+                in_cw = pcmd["in_crouch_window"]
+                ceil_bot = pcmd["ceiling_bot_z"]
+                cur_exc = torch.where(
+                    in_cw,
+                    torch.relu(self.body_top_z + 0.015 - ceil_bot),
+                    torch.zeros_like(self.body_top_z),
+                )
+                prev_peak = self.crouch_peak_excess_max.clone()
+                new_peak = torch.where(in_cw, torch.maximum(prev_peak, cur_exc), prev_peak)
+                delta_peak = torch.relu(new_peak - prev_peak)
+                self.crouch_peak_excess_max[:] = new_peak
+                self.newly_crouch_peak_excess[:] = torch.clamp(delta_peak / 0.03, 0.0, 3.0)
 
         if self.num_hurdles == 0:
             return
@@ -1291,9 +1316,9 @@ class HurdleEnv:
                 self.hurdle_under_overlap_seen[:, h_idx] |= in_overlap & (self.body_top_z < bar_bot_vec)
                 self.hurdle_under_overlap_clean[:, h_idx] &= (~in_overlap) | (self.body_top_z < bar_bot_vec)
 
-                # Stage 3A-v4: part-local overlap check (only check part_top_z < bar_bot while that part overlaps bar X)
+                # Stage 3A-v4: part-local overlap check (unified bar_half_d = bar_depth_m / 2)
                 if head_pos is not None and back_pos is not None and center_top_z is not None and hasattr(self, "hurdle_local_under_violation"):
-                    bar_half_d = 0.015
+                    bar_half_d = 0.5 * float(getattr(self, "bar_depth_m", 0.025))
                     head_ov = active & (torch.abs(head_pos[:, 0] - hx) <= (0.075 + bar_half_d))
                     ctr_ov = active & (torch.abs(robot_x - hx) <= (0.140 + bar_half_d))
                     back_ov = active & (torch.abs(back_pos[:, 0] - hx) <= (0.120 + bar_half_d))
@@ -1637,16 +1662,145 @@ class HurdleEnv:
         has_active, target_hx, _ = self._get_active_hurdle_targets_with_idx()
         return has_active, target_hx
 
+    def compute_posture_command(self) -> Dict[str, torch.Tensor]:
+        """Unified posture command generator for both L0 (virtual crouch) and L1/L2 (real bars)."""
+        x = self.base_pos[:, 0]
+        vx_safe = torch.clamp(self.world_lin_vel[:, 0], min=0.50)
+        nominal_z = torch.full_like(x, float(getattr(self, "base_height_target", 0.32)))
+
+        vc_cfg = getattr(self, "virtual_crouch_cfg", {}) or {}
+        offset_m = float(vc_cfg.get("target_to_bar_top_offset_m", 0.14))
+        bar_thick = float(getattr(self, "bar_thickness_m", 0.03))
+
+        if bool(getattr(self, "virtual_crouch_enabled", False)) and self.num_hurdles == 0:
+            d_start = float(vc_cfg.get("descend_start_x", 1.50))
+            h_start = float(vc_cfg.get("hold_start_x", 2.50))
+            h_end = float(vc_cfg.get("hold_end_x", 6.50))
+            r_end = float(vc_cfg.get("recover_end_x", 7.50))
+
+            final_tz = getattr(self, "virtual_crouch_target_z", nominal_z)
+            bar_top = final_tz + offset_m
+            ceil_bot = torch.clamp(bar_top - bar_thick, min=0.0)
+
+            d_len = max(h_start - d_start, 1e-3)
+            r_len = max(r_end - h_end, 1e-3)
+            t_down = torch.clamp((x - d_start) / d_len, 0.0, 1.0)
+            s_down = t_down * t_down * (3.0 - 2.0 * t_down)
+            ds_down_dx = (6.0 * t_down * (1.0 - t_down)) / d_len
+
+            t_up = torch.clamp((x - h_end) / r_len, 0.0, 1.0)
+            s_up = t_up * t_up * (3.0 - 2.0 * t_up)
+            ds_up_dx = (6.0 * t_up * (1.0 - t_up)) / r_len
+
+            in_desc = (x >= d_start) & (x < h_start)
+            in_maint = (x >= h_start) & (x <= h_end)
+            in_rec = (x > h_end) & (x <= r_end)
+            in_win = (x >= d_start) & (x <= r_end)
+
+            cur_tz = torch.where(
+                x < h_start,
+                nominal_z + s_down * (final_tz - nominal_z),
+                torch.where(x <= h_end, final_tz, final_tz + s_up * (nominal_z - final_tz)),
+            )
+            dz_dx = torch.where(
+                in_desc,
+                ds_down_dx * (final_tz - nominal_z),
+                torch.where(in_rec, ds_up_dx * (nominal_z - final_tz), torch.zeros_like(x)),
+            )
+            target_vz = dz_dx * self.world_lin_vel[:, 0]
+            # Time to next transition milestone (h_start before hold, h_end during hold, r_end during recover)
+            next_x = torch.where(
+                x < h_start,
+                torch.full_like(x, h_start),
+                torch.where(x <= h_end, torch.full_like(x, h_end), torch.full_like(x, r_end)),
+            )
+            t_trans = torch.where(x <= r_end, (next_x - x) / vx_safe, torch.zeros_like(x))
+            return {
+                "current_target_z": cur_tz,
+                "final_target_z": torch.where(x <= r_end, final_tz, nominal_z),
+                "target_vz": target_vz,
+                "time_to_transition": t_trans,
+                "in_crouch_window": in_win,
+                "in_maintain_zone": in_maint,
+                "ceiling_bot_z": ceil_bot,
+                "bar_top_z": bar_top,
+            }
+
+        if self.num_hurdles > 0 and hasattr(self, "hurdle_bar_top_z"):
+            has_active, target_hx, target_idx = self._get_active_hurdle_targets_with_idx()
+            bar_top = self.hurdle_bar_top_z.gather(1, target_idx.unsqueeze(1)).squeeze(1)
+            ceil_bot = self.hurdle_bar_bottom_z.gather(1, target_idx.unsqueeze(1)).squeeze(1)
+            final_tz = torch.clamp(bar_top - offset_m, min=0.22, max=0.32)
+
+            d_start = target_hx - 1.60
+            h_start = target_hx - 0.40
+            h_end = target_hx + 0.50
+            r_end = target_hx + 1.50
+
+            t_down = torch.clamp((x - d_start) / 1.20, 0.0, 1.0)
+            s_down = t_down * t_down * (3.0 - 2.0 * t_down)
+            ds_down_dx = (6.0 * t_down * (1.0 - t_down)) / 1.20
+
+            t_up = torch.clamp((x - h_end) / 1.00, 0.0, 1.0)
+            s_up = t_up * t_up * (3.0 - 2.0 * t_up)
+            ds_up_dx = (6.0 * t_up * (1.0 - t_up)) / 1.00
+
+            in_desc = has_active & (x >= d_start) & (x < h_start)
+            in_maint = has_active & (x >= h_start) & (x <= h_end)
+            in_rec = has_active & (x > h_end) & (x <= r_end)
+            in_win = has_active & (x >= d_start) & (x <= r_end)
+
+            cur_tz_raw = torch.where(
+                x < h_start,
+                nominal_z + s_down * (final_tz - nominal_z),
+                torch.where(x <= h_end, final_tz, final_tz + s_up * (nominal_z - final_tz)),
+            )
+            cur_tz = torch.where(has_active, cur_tz_raw, nominal_z)
+            dz_dx = torch.where(
+                in_desc,
+                ds_down_dx * (final_tz - nominal_z),
+                torch.where(in_rec, ds_up_dx * (nominal_z - final_tz), torch.zeros_like(x)),
+            )
+            target_vz = dz_dx * self.world_lin_vel[:, 0]
+            next_x = torch.where(x < h_start, h_start, torch.where(x <= h_end, h_end, r_end))
+            t_trans = torch.where(has_active, (next_x - x) / vx_safe, torch.zeros_like(x))
+            return {
+                "current_target_z": cur_tz,
+                "final_target_z": torch.where(has_active, final_tz, nominal_z),
+                "target_vz": target_vz,
+                "time_to_transition": t_trans,
+                "in_crouch_window": in_win,
+                "in_maintain_zone": in_maint,
+                "ceiling_bot_z": ceil_bot,
+                "bar_top_z": bar_top,
+            }
+
+        zeros = torch.zeros_like(x)
+        zeros_b = torch.zeros_like(x, dtype=torch.bool)
+        return {
+            "current_target_z": nominal_z,
+            "final_target_z": nominal_z,
+            "target_vz": zeros,
+            "time_to_transition": zeros,
+            "in_crouch_window": zeros_b,
+            "in_maintain_zone": zeros_b,
+            "ceiling_bot_z": nominal_z + 0.20,
+            "bar_top_z": nominal_z + 0.23,
+        }
+
     def _compute_next_hurdle_obs(self) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Observe the first unfinalized, non-failed hurdle: [rel_dx_norm, height_m, has_upcoming]."""
         out = torch.zeros((self.num_envs, 3), device=self.device, dtype=torch.float32)
         has_active, target_hx, target_idx = self._get_active_hurdle_targets_with_idx()
         if self.num_hurdles == 0:
             if bool(getattr(self, "virtual_crouch_enabled", False)):
-                v_hx = torch.full((self.num_envs,), 5.0, device=self.device, dtype=torch.float32)
-                v_active = self.base_pos[:, 0] < 5.50
+                vc_cfg = getattr(self, "virtual_crouch_cfg", {}) or {}
+                r_end = float(vc_cfg.get("recover_end_x", 7.50 if self.num_obs == 96 else 5.50))
+                off_m = float(vc_cfg.get("target_to_bar_top_offset_m", 0.14 if self.num_obs == 96 else 0.13))
+                v_hx = torch.full((self.num_envs,), float(vc_cfg.get("virtual_bar_x", 5.0)), device=self.device, dtype=torch.float32)
+                v_active = self.base_pos[:, 0] <= r_end
                 rel_dx = v_hx - self.base_pos[:, 0]
-                v_bar_top = self.virtual_crouch_target_z + 0.13
+                v_bar_top = self.virtual_crouch_target_z + off_m
                 out[:, 0] = torch.where(v_active, torch.clamp(rel_dx / 10.0, -0.2, 1.0), torch.ones_like(rel_dx))
                 out[:, 1] = torch.where(v_active, v_bar_top, torch.zeros_like(v_bar_top))
                 out[:, 2] = v_active.to(dtype=torch.float32)
@@ -1724,7 +1878,7 @@ class HurdleEnv:
                 torch.zeros((self.num_envs, 4), device=self.device, dtype=torch.float32),
             )
             if (
-                self.num_obs == 92
+                self.num_obs in (92, 96)
                 and (
                     (bool(getattr(self, "adaptive_height_enabled", False)) and int(getattr(self, "adaptive_height_version", 2)) >= 3)
                     or bool(getattr(self, "virtual_crouch_enabled", False))
@@ -1845,14 +1999,16 @@ class HurdleEnv:
                 [target_bar_top_z_norm, target_bar_bottom_z_norm, next_bar_top_z_norm, target_bar_type_norm]
             )
 
-        if self.num_obs == 92:
+        if self.num_obs in (92, 96):
             if self.num_hurdles > 0 and hasattr(self, "hurdle_bar_top_z"):
                 t_top = self.hurdle_bar_top_z.gather(1, target_idx.unsqueeze(1)).squeeze(1)
                 t_bot = self.hurdle_bar_bottom_z.gather(1, target_idx.unsqueeze(1)).squeeze(1)
                 n_top = self.hurdle_bar_top_z.gather(1, next_idx.unsqueeze(1)).squeeze(1)
                 use_h92 = has_act_idx
             elif bool(getattr(self, "virtual_crouch_enabled", False)):
-                t_top = self.virtual_crouch_target_z + 0.13
+                vc_cfg = getattr(self, "virtual_crouch_cfg", {}) or {}
+                off_m = float(vc_cfg.get("target_to_bar_top_offset_m", 0.14 if self.num_obs == 96 else 0.13))
+                t_top = self.virtual_crouch_target_z + off_m
                 t_bot = torch.clamp(t_top - 0.03, min=0.0)
                 n_top = torch.zeros_like(t_top)
                 use_h92 = has_active
@@ -1909,6 +2065,14 @@ class HurdleEnv:
                     nxt_h_chg_norm,
                 ]
             )
+
+        if self.num_obs == 96:
+            pcmd = self.compute_posture_command()
+            cmd_cur_z = ((pcmd["current_target_z"] - 0.32) / 0.10).unsqueeze(1)
+            cmd_fin_z = ((pcmd["final_target_z"] - 0.32) / 0.10).unsqueeze(1)
+            cmd_tvz = torch.clamp(pcmd["target_vz"] / 0.30, -2.0, 2.0).unsqueeze(1)
+            cmd_ttrans = torch.clamp(pcmd["time_to_transition"] / 2.0, -1.0, 1.0).unsqueeze(1)
+            obs_parts.extend([cmd_cur_z, cmd_fin_z, cmd_tvz, cmd_ttrans])
 
         self.obs_buf = torch.cat(obs_parts, dim=-1)
         if self.num_obs == 92:
@@ -2109,21 +2273,28 @@ class HurdleEnv:
             self.ep_max_x[envs_idx] = reset_pos[:, 0]
             self.last_terminal_reason[envs_idx] = 0
         if bool(getattr(self, "virtual_crouch_enabled", False)) and hasattr(self, "virtual_crouch_target_z"):
-            dist_cfg = self.virtual_crouch_cfg.get(
-                "target_z_distribution",
-                [[0.32, 0.20], [0.30, 0.40], [0.29, 0.30], [0.27, 0.10]],
-            )
-            probs = [float(p) for _, p in dist_cfg]
-            p_sum = max(sum(probs), 1e-6)
-            cdf = torch.cumsum(torch.tensor([p / p_sum for p in probs], device=self.device, dtype=torch.float32), dim=0)
-            u = torch.rand((n_reset,), device=self.device, dtype=torch.float32)
-            sampled_tz = torch.full((n_reset,), float(dist_cfg[-1][0]), device=self.device, dtype=torch.float32)
-            assigned = torch.zeros((n_reset,), device=self.device, dtype=torch.bool)
-            for idx_d, (tz_val, _) in enumerate(dist_cfg):
-                m = (~assigned) & (u <= cdf[idx_d]) if idx_d < len(dist_cfg) - 1 else (~assigned)
-                sampled_tz = torch.where(m, torch.full_like(sampled_tz, float(tz_val)), sampled_tz)
-                assigned |= m
-            self.virtual_crouch_target_z[envs_idx] = sampled_tz
+            fixed_tz = getattr(self, "fixed_virtual_crouch_target_z", None)
+            if fixed_tz is not None:
+                self.virtual_crouch_target_z[envs_idx] = float(fixed_tz)
+            else:
+                dist_cfg = self.virtual_crouch_cfg.get(
+                    "target_z_distribution",
+                    [[0.32, 0.20], [0.30, 0.40], [0.29, 0.30], [0.27, 0.10]],
+                )
+                probs = [float(p) for _, p in dist_cfg]
+                p_sum = max(sum(probs), 1e-6)
+                cdf = torch.cumsum(torch.tensor([p / p_sum for p in probs], device=self.device, dtype=torch.float32), dim=0)
+                u = torch.rand((n_reset,), device=self.device, dtype=torch.float32)
+                sampled_tz = torch.full((n_reset,), float(dist_cfg[-1][0]), device=self.device, dtype=torch.float32)
+                assigned = torch.zeros((n_reset,), device=self.device, dtype=torch.bool)
+                for idx_d, (tz_val, _) in enumerate(dist_cfg):
+                    m = (~assigned) & (u <= cdf[idx_d]) if idx_d < len(dist_cfg) - 1 else (~assigned)
+                    sampled_tz = torch.where(m, torch.full_like(sampled_tz, float(tz_val)), sampled_tz)
+                    assigned |= m
+                self.virtual_crouch_target_z[envs_idx] = sampled_tz
+        if hasattr(self, "crouch_peak_excess_max"):
+            self.crouch_peak_excess_max[envs_idx] = 0.0
+            self.newly_crouch_peak_excess[envs_idx] = 0.0
         self.pos_x_history[envs_idx] = reset_pos[:, 0:1]
         self.base_quat[envs_idx] = reset_quat
         self.base_roll[envs_idx] = 0.0
