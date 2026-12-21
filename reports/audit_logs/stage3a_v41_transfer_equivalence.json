@@ -1,0 +1,21 @@
+{
+  "parent_checkpoint": "model_498.pt",
+  "parent_checkpoint_sha256": "b3e72d85ece735970dff7d86a0df036d4e2bfb3deac5ec9ed3db2bb509e910da",
+  "src_obs_dim": 53,
+  "dst_obs_dim": 96,
+  "expanded_keys": [
+    "actor.0.weight:(512, 53)->(512, 96)[folded_50]",
+    "critic.0.weight:(512, 53)->(512, 96)[folded_50]"
+  ],
+  "max_abs_actor_diff_zero_pad": 4.76837158203125e-07,
+  "max_abs_actor_diff_rand_pad": 4.76837158203125e-07,
+  "max_abs_critic_diff_rand_pad": 7.62939453125e-06,
+  "max_abs_std_diff": 0.0,
+  "fold_constant_flat_inputs": true,
+  "unfolded_actor_diff_reference": 0.2589515447616577,
+  "actor_equivalent_1e_6": true,
+  "critic_equivalent_1e_6": false,
+  "critic_equivalent_1e_5": true,
+  "std_equivalent_1e_7": true,
+  "optimizer_state_count": 0
+}

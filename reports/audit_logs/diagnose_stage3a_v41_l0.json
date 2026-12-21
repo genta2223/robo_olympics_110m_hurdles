@@ -1,0 +1,73 @@
+{
+  "mode": "v41_l0_eval",
+  "run_id": "stage3a_v41_l2_limbo_042_20261221_163351",
+  "checkpoint": "model_572.pt",
+  "checkpoint_sha256": "4d21899c7c28d6279f8413914a030c24ae63e894acd48cdd6b603c636d689935",
+  "policy_mode": "mlp_96",
+  "seed": 35200,
+  "num_episodes": 100,
+  "command_response_ratio": 0.035,
+  "targets": [
+    {
+      "target_z_m": 0.32,
+      "num_episodes": 100,
+      "finish_rate": 1.0,
+      "fall_rate": 0.0,
+      "hold_valid_episodes": 100,
+      "hold_base_z_mean": 0.28,
+      "hold_base_z_median": 0.2812,
+      "hold_vx_mean": 1.654,
+      "target_z_mae": 0.0437,
+      "actual_drop_from_032_median": 0.0
+    },
+    {
+      "target_z_m": 0.3,
+      "num_episodes": 100,
+      "finish_rate": 1.0,
+      "fall_rate": 0.0,
+      "hold_valid_episodes": 100,
+      "hold_base_z_mean": 0.2792,
+      "hold_base_z_median": 0.2801,
+      "hold_vx_mean": 1.6515,
+      "target_z_mae": 0.0355,
+      "actual_drop_from_032_median": 0.0011
+    },
+    {
+      "target_z_m": 0.28,
+      "num_episodes": 100,
+      "finish_rate": 1.0,
+      "fall_rate": 0.0,
+      "hold_valid_episodes": 100,
+      "hold_base_z_mean": 0.2785,
+      "hold_base_z_median": 0.2788,
+      "hold_vx_mean": 1.6406,
+      "target_z_mae": 0.0337,
+      "actual_drop_from_032_median": 0.0024
+    },
+    {
+      "target_z_m": 0.26,
+      "num_episodes": 100,
+      "finish_rate": 1.0,
+      "fall_rate": 0.0,
+      "hold_valid_episodes": 100,
+      "hold_base_z_mean": 0.2779,
+      "hold_base_z_median": 0.2783,
+      "hold_vx_mean": 1.6421,
+      "target_z_mae": 0.0372,
+      "actual_drop_from_032_median": 0.0029
+    },
+    {
+      "target_z_m": 0.24,
+      "num_episodes": 100,
+      "finish_rate": 1.0,
+      "fall_rate": 0.0,
+      "hold_valid_episodes": 100,
+      "hold_base_z_mean": 0.2768,
+      "hold_base_z_median": 0.2772,
+      "hold_vx_mean": 1.636,
+      "target_z_mae": 0.0448,
+      "actual_drop_from_032_median": 0.004
+    }
+  ],
+  "posture_tracking_curve_path": "/content/drive/MyDrive/PAI2_Hurdles/runs/stage3a_v41_l2_limbo_042_20261221_163351/posture_tracking_curve.png"
+}
