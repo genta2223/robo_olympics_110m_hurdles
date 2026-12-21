@@ -1,0 +1,18 @@
+{
+  "parent_checkpoint": "model_3385.pt",
+  "parent_checkpoint_sha256": "3f3493e60821c8be7ae231f6447f204048415a43e44d6b61fdbf42aa7386d9a4",
+  "src_obs_dim": 78,
+  "dst_obs_dim": 84,
+  "expanded_keys": [
+    "actor.0.weight:(512, 78)->(512, 84)",
+    "critic.0.weight:(512, 78)->(512, 84)"
+  ],
+  "max_abs_actor_diff_zero_pad": 0.0,
+  "max_abs_actor_diff_rand_pad": 0.0,
+  "max_abs_critic_diff_rand_pad": 0.0,
+  "max_abs_std_diff": 0.0,
+  "actor_equivalent_1e_6": true,
+  "critic_equivalent_1e_6": true,
+  "std_equivalent_1e_7": true,
+  "optimizer_state_count": 0
+}
