@@ -144,8 +144,8 @@ reward_weights:
   hurdle_contact: -8.0
   hurdle_knockdown: 0.0
   hurdle_bypass: -10.0
-  missed_crossing_penalty: -8.0
-  invalid_finish_penalty: -8.0
+  missed_crossing: -8.0
+  invalid_finish: -8.0
   stall_penalty: -5.0
   finish_bonus: 20.0
   fall_penalty: -10.0

@@ -2250,6 +2250,24 @@ class TestHurdleClearance(unittest.TestCase):
         self.assertEqual(reasons[1], "bar_contact")
         self.assertEqual(reasons[2], "timeout")
 
+    def test_all_config_reward_weights_exist_in_registry(self) -> None:
+        import glob
+        import yaml
+        from envs.reward_functions import REWARD_REGISTRY
+
+        cfg_paths = sorted(glob.glob(os.path.join(REPO_ROOT, "configs", "*.yaml")))
+        self.assertGreater(len(cfg_paths), 0)
+        for cfg_path in cfg_paths:
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                cfg = yaml.safe_load(f) or {}
+            rw = cfg.get("reward_weights") or {}
+            unknown = [k for k in rw.keys() if k not in REWARD_REGISTRY]
+            self.assertEqual(
+                unknown,
+                [],
+                f"Unknown reward_weights keys in {os.path.basename(cfg_path)}: {unknown}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
