@@ -367,6 +367,9 @@ def load_checkpoint_with_obs_expansion(
         if dst_dim == 88:
             out_fnames.append("stage3a_transfer_equivalence.json")
             inbox_fname = "stage3a_transfer_equivalence.json"
+        elif dst_dim == 92:
+            out_fnames = ["stage3a_v4_transfer_equivalence.json"]
+            inbox_fname = "stage3a_v4_transfer_equivalence.json"
         for fname in out_fnames:
             with open(os.path.join(output_dir, fname), "w", encoding="utf-8", newline="\n") as f:
                 json.dump(report, f, indent=2)
@@ -834,6 +837,31 @@ def find_latest_checkpoint(run_dir: str) -> str | None:
     return numeric_ckpts[-1]
 
 
+def find_stage1_flat_checkpoint(runs_root: str = "/content/drive/MyDrive/PAI2_Hurdles/runs") -> str:
+    """Auto-discover Stage 1 flat-sprint parent checkpoint (preferring model_498.pt) in Drive runs_root."""
+    if not os.path.isdir(runs_root):
+        raise FileNotFoundError(f"Stage 1 runs directory not found: {runs_root}")
+    # 1. Exact preference: stage1*/model_498.pt
+    preferred = sorted(glob.glob(os.path.join(runs_root, "stage1*", "model_498.pt")))
+    if preferred:
+        chosen = preferred[-1]
+        print(f"[train] Auto-discovered Stage 1 flat parent: {chosen} (sha256={_sha256_file(chosen)})")
+        return chosen
+    # 2. Fallback: highest-iteration model_*.pt under any stage1* run
+    all_s1 = glob.glob(os.path.join(runs_root, "stage1*", "model_*.pt"))
+    numeric: List[Tuple[int, str]] = []
+    for p in all_s1:
+        m = re.search(r"model_(\d+)\.pt$", os.path.basename(p))
+        if m:
+            numeric.append((int(m.group(1)), p))
+    if not numeric:
+        raise FileNotFoundError(f"No Stage 1 flat-sprint checkpoint (stage1*/model_*.pt) found under {runs_root}")
+    numeric.sort(key=lambda x: (x[0], x[1]))
+    chosen = numeric[-1][1]
+    print(f"[train] Auto-discovered Stage 1 flat parent (fallback): {chosen} (sha256={_sha256_file(chosen)})")
+    return chosen
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Train Unitree Go2 Hurdles policy with PPO.")
     parser.add_argument("--config", type=str, default="configs/stage0_smoke.yaml", help="Path to YAML config.")
@@ -888,6 +916,9 @@ def main() -> None:
     train_physical_prefill = dict(train_section.get("physical_prefill", {}))
     train_resume_action_std = dict(train_section.get("resume_action_std", {}))
     train_expected_parent_sha256 = train_section.get("expected_parent_sha256")
+    train_load_mode = str(train_section.get("load_mode", ""))
+    if train_load_mode == "expand_flat_expert" and (not args.resume or args.resume == "auto"):
+        args.resume = find_stage1_flat_checkpoint()
 
     # Fail-fast reward_weights registry validation BEFORE Genesis init
     from envs.reward_functions import REWARD_REGISTRY

@@ -320,6 +320,74 @@ def reward_alive_bonus(env: HurdleEnv) -> torch.Tensor:
     return (~env.reset_buf).to(dtype=torch.float32)
 
 
+def _crouch_zone_targets(env: HurdleEnv) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Return (in_crouch_zone, in_maintain_zone, target_z, ceiling_bot_z) for virtual crouch or real bar."""
+    x = env.base_pos[:, 0]
+    nominal_z = torch.full_like(x, float(getattr(env, "base_height_target", 0.32)))
+
+    if bool(getattr(env, "virtual_crouch_enabled", False)) and getattr(env, "num_hurdles", 0) == 0:
+        tz_low = getattr(env, "virtual_crouch_target_z", nominal_z)
+        # Smoothstep lower in [3.40, 4.60], hold in [4.60, 5.50], smoothstep recover in [5.50, 6.50]
+        t_down = torch.clamp((x - 3.40) / 1.20, 0.0, 1.0)
+        s_down = t_down * t_down * (3.0 - 2.0 * t_down)
+        t_up = torch.clamp((x - 5.50) / 1.00, 0.0, 1.0)
+        s_up = t_up * t_up * (3.0 - 2.0 * t_up)
+        target_z = torch.where(
+            x < 4.60,
+            nominal_z + s_down * (tz_low - nominal_z),
+            torch.where(x <= 5.50, tz_low, tz_low + s_up * (nominal_z - tz_low)),
+        )
+        in_zone = (x >= 3.40) & (x <= 6.50)
+        in_maint = (x >= 4.60) & (x <= 5.50)
+        ceiling_bot = tz_low + 0.10  # virtual bar_top = tz_low + 0.13, bar_bot = tz_low + 0.10
+        return in_zone, in_maint, target_z, ceiling_bot
+
+    if getattr(env, "num_hurdles", 0) > 0 and hasattr(env, "hurdle_bar_bottom_z"):
+        has_active, target_hx, target_idx = env._get_active_hurdle_targets_with_idx()
+        bar_bot = env.hurdle_bar_bottom_z.gather(1, target_idx.unsqueeze(1)).squeeze(1)
+        dx = target_hx - x
+        in_zone = has_active & (dx >= -0.50) & (dx <= 1.60)
+        in_maint = has_active & (dx >= -0.50) & (dx <= 0.40)
+        tz_low = torch.clamp(bar_bot - 0.11, min=0.20, max=0.32)
+        t_down = torch.clamp((1.60 - dx) / 1.20, 0.0, 1.0)
+        s_down = t_down * t_down * (3.0 - 2.0 * t_down)
+        target_z = nominal_z + s_down * (tz_low - nominal_z)
+        return in_zone, in_maint, target_z, bar_bot
+
+    zeros_b = torch.zeros_like(x, dtype=torch.bool)
+    return zeros_b, zeros_b, nominal_z, nominal_z + 0.20
+
+
+def reward_crouch_height_tracking(env: HurdleEnv) -> torch.Tensor:
+    """Continuous speed-gated target base-height tracking in virtual/real crouch zones (scaled by dt)."""
+    in_zone, _, target_z, _ = _crouch_zone_targets(env)
+    speed_gate = torch.clamp((env.world_lin_vel[:, 0] - 0.60) / 0.80, 0.0, 1.0)
+    track = torch.exp(-(((env.base_pos[:, 2] - target_z) / 0.035) ** 2))
+    return torch.where(in_zone, track * speed_gate, torch.zeros_like(track))
+
+
+def reward_crouch_clearance_quality(env: HurdleEnv) -> torch.Tensor:
+    """Continuous speed-gated headroom clearance quality under virtual/real bar ceiling (scaled by dt)."""
+    in_zone, _, _, ceiling_bot = _crouch_zone_targets(env)
+    speed_gate = torch.clamp((env.world_lin_vel[:, 0] - 0.60) / 0.80, 0.0, 1.0)
+    body_top = getattr(env, "body_top_z", env.base_pos[:, 2] + 0.08)
+    qual = torch.sigmoid((ceiling_bot - body_top - 0.015) / 0.015)
+    return torch.where(in_zone, qual * speed_gate, torch.zeros_like(qual))
+
+
+def reward_crouch_top_vz_sq(env: HurdleEnv) -> torch.Tensor:
+    """Vertical bounce penalty (-(body_top_vz^2)) during low-posture maintain zone (scaled by dt)."""
+    _, in_maint, _, _ = _crouch_zone_targets(env)
+    bvz = getattr(env, "body_top_vz", env.world_lin_vel[:, 2])
+    return torch.where(in_maint, bvz ** 2, torch.zeros_like(bvz))
+
+
+def reward_crouch_pitch_sq(env: HurdleEnv) -> torch.Tensor:
+    """Pitch-stability penalty (base_pitch^2, use negative weight in YAML) in crouch zone (scaled by dt)."""
+    in_zone, _, _, _ = _crouch_zone_targets(env)
+    return torch.where(in_zone, env.base_pitch ** 2, torch.zeros_like(env.base_pitch))
+
+
 REWARD_REGISTRY: Dict[str, Callable[["HurdleEnv"], torch.Tensor]] = {
     "tracking_lin_vel_x": reward_tracking_lin_vel_x,
     "forward_progress": reward_forward_progress,
@@ -365,6 +433,10 @@ REWARD_REGISTRY: Dict[str, Callable[["HurdleEnv"], torch.Tensor]] = {
     "fall_penalty": reward_fall_penalty,
     "out_of_lane_penalty": reward_out_of_lane_penalty,
     "alive_bonus": reward_alive_bonus,
+    "crouch_height_tracking": reward_crouch_height_tracking,
+    "crouch_clearance_quality": reward_crouch_clearance_quality,
+    "crouch_top_vz_sq": reward_crouch_top_vz_sq,
+    "crouch_pitch_sq": reward_crouch_pitch_sq,
 }
 
 
