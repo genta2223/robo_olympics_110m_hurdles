@@ -278,6 +278,8 @@ def _build_hurdle_test_env(
     env.prev_landing_offset = torch.zeros(num_envs, dtype=torch.float32)
     env.time_since_prev_landing = torch.zeros(num_envs, dtype=torch.float32)
     env.prev_landing_valid = torch.zeros(num_envs, dtype=torch.bool)
+    env.prev_landing_hurdle_id = torch.full((num_envs,), -1, dtype=torch.long)
+    env.flight_crossed_hurdle_id = torch.full((num_envs,), -1, dtype=torch.long)
     env.current_airborne_duration = torch.zeros(num_envs, dtype=torch.float32)
     env.prefill_partial_episode = torch.zeros(num_envs, dtype=torch.bool)
 
@@ -1387,6 +1389,7 @@ class TestHurdleClearance(unittest.TestCase):
         env84.hurdle_cleared[0, 0] = True
         env84.hurdle_cleared[0, 1] = True
         env84.prev_landing_valid[0] = True
+        env84.prev_landing_hurdle_id[0] = 1
         env84.prev_landing_offset[0] = 0.30
         env84.time_since_prev_landing[0] = 1.25
         env84.current_airborne_duration[0] = 0.90  # exceeds 0.45 -> clips to 1.0
@@ -1506,6 +1509,164 @@ class TestHurdleClearance(unittest.TestCase):
         exp_b1["stage"] = "stage2c_v7b1_phase84_0100"
         exp_b1["observations"]["num_obs"] = 84
         self.assertEqual(exp_b1, b1)
+
+    def test_40_rescale_policy_std_preserves_ratios_clamps_and_actor_mean(self) -> None:
+        """rescale_policy_std scales to target_mean=0.25, preserves ratios, clamps [0.10, 0.45], leaves actor mean unchanged."""
+        from scripts.train import rescale_policy_std
+
+        torch.manual_seed(2401)
+
+        class _ToyPolicyStd(nn.Module):
+            def __init__(self, init_std: torch.Tensor) -> None:
+                super().__init__()
+                self.actor = nn.Sequential(nn.Linear(78, 32), nn.ELU(), nn.Linear(32, 12))
+                self.std = nn.Parameter(init_std.clone())
+
+            def act_inference(self, x: torch.Tensor) -> torch.Tensor:
+                return self.actor(x)
+
+        class _ToyPolicyLogStd(nn.Module):
+            def __init__(self, init_std: torch.Tensor) -> None:
+                super().__init__()
+                self.actor = nn.Sequential(nn.Linear(78, 32), nn.ELU(), nn.Linear(32, 12))
+                self.log_std = nn.Parameter(torch.log(init_std.clone()))
+
+        # Case 1: Normal joint ratios -> exact mean 0.25, ratios preserved, actor mean unchanged
+        base_std = torch.tensor([0.30, 0.32, 0.34, 0.36, 0.38, 0.40, 0.42, 0.44, 0.35, 0.37, 0.39, 0.41])
+        pol = _ToyPolicyStd(base_std)
+        obs = torch.randn(16, 78)
+        with torch.no_grad():
+            mean_before = pol.act_inference(obs).clone()
+
+        rep = rescale_policy_std(pol, target_mean=0.25, min_std=0.10, max_std=0.45, preserve_joint_ratios=True, freeze=False)
+        with torch.no_grad():
+            mean_after = pol.act_inference(obs).clone()
+
+        self.assertAlmostEqual(float(pol.std.mean().item()), 0.25, places=5)
+        self.assertAlmostEqual(rep["mean_after"], 0.25, places=5)
+        # Check joint ratio preservation
+        ratios_before = base_std / base_std[0]
+        ratios_after = pol.std.detach() / pol.std.detach()[0]
+        self.assertLess(float(torch.max(torch.abs(ratios_before - ratios_after)).item()), 1e-5)
+        # Actor deterministic output must be bit-identical
+        self.assertEqual(float(torch.max(torch.abs(mean_before - mean_after)).item()), 0.0)
+        self.assertTrue(pol.std.requires_grad)
+
+        # Case 2: Extreme ratios trigger [0.10, 0.45] clamp and log_std + freeze=True
+        ext_std = torch.tensor([0.05, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 1.00, 1.20])
+        pol_log = _ToyPolicyLogStd(ext_std)
+        rep_log = rescale_policy_std(pol_log, target_mean=0.25, min_std=0.10, max_std=0.45, preserve_joint_ratios=True, freeze=True)
+        actual_log_std = torch.exp(pol_log.log_std.detach())
+        self.assertGreaterEqual(float(actual_log_std.min().item()), 0.10 - 1e-6)
+        self.assertLessEqual(float(actual_log_std.max().item()), 0.45 + 1e-6)
+        self.assertFalse(pol_log.log_std.requires_grad)
+        self.assertEqual(rep_log["param_name"], "log_std")
+
+    def test_41_obs_84_landing_history_state_machine(self) -> None:
+        """84-dim landing history ignores flat-ground hops, updates ONLY after airborne hurdle cross, never flips at x=6.75m, and resets per-env."""
+        env = _build_hurdle_test_env(
+            num_envs=2,
+            hurdle_positions=[5.0, 8.5, 12.0],
+            hurdle_height_m=0.10,
+            num_obs=84,
+        )
+        env.hurdle_target_switch = "geometric_pass"
+        env.auto_reset = False
+
+        def _set_both_feet(coords):
+            for f_idx, xyz in enumerate(coords):
+                env.foot_links[f_idx].pos[:] = torch.tensor(xyz, dtype=torch.float32)
+
+        # T01: Flat-ground hop BEFORE H1 (x=2.0 -> 2.4) must NOT set prev_landing_valid
+        env.robot.pos[:, 0] = 2.0
+        _set_both_feet([(2.1, 0.12, 0.02), (2.1, -0.12, 0.02), (1.9, 0.12, 0.02), (1.9, -0.12, 0.02)])
+        env.step(torch.zeros((2, 12)))
+        for x in (2.1, 2.2, 2.3):
+            env.robot.pos[:, 0] = x
+            _set_both_feet([(x + 0.1, 0.12, 0.14), (x + 0.1, -0.12, 0.14), (x - 0.1, 0.12, 0.14), (x - 0.1, -0.12, 0.14)])
+            env.step(torch.zeros((2, 12)))
+        # Land on flat ground
+        env.robot.pos[:, 0] = 2.4
+        _set_both_feet([(2.5, 0.12, 0.02), (2.5, -0.12, 0.02), (2.3, 0.12, 0.02), (2.3, -0.12, 0.02)])
+        env.step(torch.zeros((2, 12)))
+        self.assertFalse(bool(env.prev_landing_valid.any().item()))
+        self.assertEqual(int(env.prev_landing_hurdle_id[0].item()), -1)
+
+        # T02: Airborne crossing of H1 (x=5.0) and landing at x=5.30 -> updates prev_landing_hurdle_id=0, offset=+0.30
+        env.robot.pos[:, 0] = 4.70
+        _set_both_feet([(4.80, 0.12, 0.02), (4.80, -0.12, 0.02), (4.60, 0.12, 0.02), (4.60, -0.12, 0.02)])
+        env.step(torch.zeros((2, 12)))
+        for x in (4.85, 5.10, 5.20):
+            env.robot.pos[:, 0] = x
+            _set_both_feet([(x + 0.10, 0.12, 0.18), (x + 0.10, -0.12, 0.18), (x - 0.05, 0.12, 0.18), (x - 0.05, -0.12, 0.18)])
+            env.step(torch.zeros((2, 12)))
+        # Land at x=5.30 (offset = +0.30m from H1=5.0)
+        env.robot.pos[:, 0] = 5.30
+        _set_both_feet([(5.40, 0.12, 0.02), (5.40, -0.12, 0.02), (5.20, 0.12, 0.02), (5.20, -0.12, 0.02)])
+        env.step(torch.zeros((2, 12)))
+        self.assertTrue(bool(env.prev_landing_valid.all().item()))
+        self.assertEqual(int(env.prev_landing_hurdle_id[0].item()), 0)
+        self.assertAlmostEqual(float(env.prev_landing_offset[0].item()), 0.30, places=4)
+        # Since H1 passed geometrically, target_idx switched to 1 (H2), so valid_history is True and obs[80] == 0.30/0.60 == 0.5
+        self.assertAlmostEqual(float(env.obs_buf[0, 80].item()), 0.50, places=3)
+        self.assertEqual(float(env.obs_buf[0, 82].item()), 1.0)
+
+        # T03: Flat-ground hop AFTER x=6.75m midpoint (x=6.9 -> 7.3) must NOT overwrite H1 landing offset or flip to H2
+        env.robot.pos[:, 0] = 6.90
+        _set_both_feet([(7.0, 0.12, 0.02), (7.0, -0.12, 0.02), (6.8, 0.12, 0.02), (6.8, -0.12, 0.02)])
+        env.step(torch.zeros((2, 12)))
+        for x in (7.0, 7.1, 7.2):
+            env.robot.pos[:, 0] = x
+            _set_both_feet([(x + 0.1, 0.12, 0.14), (x + 0.1, -0.12, 0.14), (x - 0.1, 0.12, 0.14), (x - 0.1, -0.12, 0.14)])
+            env.step(torch.zeros((2, 12)))
+        env.robot.pos[:, 0] = 7.30
+        _set_both_feet([(7.4, 0.12, 0.02), (7.4, -0.12, 0.02), (7.2, 0.12, 0.02), (7.2, -0.12, 0.02)])
+        env.step(torch.zeros((2, 12)))
+        self.assertEqual(int(env.prev_landing_hurdle_id[0].item()), 0)
+        self.assertAlmostEqual(float(env.prev_landing_offset[0].item()), 0.30, places=4)
+        self.assertAlmostEqual(float(env.obs_buf[0, 80].item()), 0.50, places=3)
+
+        # T04: Partial reset of env 0 clears ONLY env 0 history while keeping env 1 intact
+        env.reset_idx(torch.tensor([0], dtype=torch.long))
+        self.assertFalse(bool(env.prev_landing_valid[0].item()))
+        self.assertEqual(int(env.prev_landing_hurdle_id[0].item()), -1)
+        self.assertEqual(int(env.flight_crossed_hurdle_id[0].item()), -1)
+        self.assertTrue(bool(env.prev_landing_valid[1].item()))
+        self.assertEqual(int(env.prev_landing_hurdle_id[1].item()), 0)
+        self.assertAlmostEqual(float(env.prev_landing_offset[1].item()), 0.30, places=4)
+
+    def test_42_v7c0_v7c1_yaml_exact_diff(self) -> None:
+        """V7-C0 and V7-C1 preserve all V7-B0 settings/rewards and differ ONLY in stage & train.resume_action_std."""
+        import copy
+        import yaml
+
+        with open(os.path.join(REPO_ROOT, "configs/stage2c_v7b0_phase78_control_0100.yaml"), encoding="utf-8") as f:
+            b0 = yaml.safe_load(f)
+        with open(os.path.join(REPO_ROOT, "configs/stage2c_v7c0_high_verified_control_0100.yaml"), encoding="utf-8") as f:
+            c0 = yaml.safe_load(f)
+        with open(os.path.join(REPO_ROOT, "configs/stage2c_v7c1_high_verified_std025_0100.yaml"), encoding="utf-8") as f:
+            c1 = yaml.safe_load(f)
+
+        self.assertEqual(c0["observations"]["num_obs"], 78)
+        self.assertEqual(c1["observations"]["num_obs"], 78)
+        self.assertEqual(c0["reward_weights"], b0["reward_weights"])
+        self.assertEqual(c1["reward_weights"], b0["reward_weights"])
+        self.assertEqual(c0["train"]["resume_action_std"], {"enabled": False})
+        self.assertEqual(
+            c1["train"]["resume_action_std"],
+            {
+                "enabled": True,
+                "mode": "scale_to_target_mean",
+                "target_mean": 0.25,
+                "preserve_joint_ratios": True,
+                "freeze": False,
+            },
+        )
+
+        exp_c1 = copy.deepcopy(c0)
+        exp_c1["stage"] = "stage2c_v7c1_high_verified_std025_0100"
+        exp_c1["train"]["resume_action_std"] = c1["train"]["resume_action_std"]
+        self.assertEqual(exp_c1, c1)
 
 
 if __name__ == "__main__":

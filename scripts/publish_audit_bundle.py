@@ -303,6 +303,9 @@ def collect_run_artifacts(
         ("v7b_comparison.json", "diagnose_v7b_comparison.json"),
         ("v7b_layouts_19200.json", "diagnose_v7b_layouts_19200.json"),
         ("v7b_transfer_equivalence.json", "v7b_transfer_equivalence.json"),
+        ("v7c_d0_parents_24100.json", "diagnose_v7c_d0_parents_24100.json"),
+        ("v7c_comparison.json", "diagnose_v7c_comparison.json"),
+        ("v7c_layouts_19200.json", "diagnose_v7c_layouts_19200.json"),
     ]:
         hit = _find_first([(run_subdir, src_fname), (inbox_dir, src_fname), (repo_audit_dir, src_fname)])
         if hit:
@@ -356,6 +359,9 @@ def update_main_json_logs(
         "v7b_comparison.json": "diagnose_v7b_comparison.json",
         "v7b_layouts_19200.json": "diagnose_v7b_layouts_19200.json",
         "v7b_transfer_equivalence.json": "v7b_transfer_equivalence.json",
+        "v7c_d0_parents_24100.json": "diagnose_v7c_d0_parents_24100.json",
+        "v7c_comparison.json": "diagnose_v7c_comparison.json",
+        "v7c_layouts_19200.json": "diagnose_v7c_layouts_19200.json",
     }
     for key, dest_fname in mapping.items():
         if key not in artifacts:

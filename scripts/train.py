@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 import glob
+import hashlib
 import json
 import math
 import os
@@ -101,6 +102,83 @@ def clamp_action_noise_std(runner: OnPolicyRunner, min_std: float = 0.10, max_st
             policy.log_std.clamp_(min=math.log(min_std), max=math.log(max_std))
             return float(torch.exp(policy.log_std).mean().item())
     return 0.0
+
+
+def _sha256_file(path: str) -> Optional[str]:
+    if not path or not os.path.isfile(path):
+        return None
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def rescale_policy_std(
+    policy: Any,
+    target_mean: float = 0.25,
+    min_std: float = 0.10,
+    max_std: float = 0.45,
+    preserve_joint_ratios: bool = True,
+    freeze: bool = False,
+    mode: str = "scale_to_target_mean",
+) -> Dict[str, Any]:
+    """Rescale policy action std (or log_std) in-place to target_mean, clamped to [min_std, max_std].
+
+    Preserves joint-wise std ratios when `preserve_joint_ratios=True` and leaves actor mean weights untouched.
+    """
+    if policy is None:
+        raise ValueError("Policy module is None; cannot rescale action std.")
+    if mode not in ("scale_to_target_mean", "uniform"):
+        raise ValueError(f"Unsupported resume_action_std mode: {mode}")
+
+    uses_std = hasattr(policy, "std") and isinstance(policy.std, torch.Tensor)
+    uses_log_std = (not uses_std) and hasattr(policy, "log_std") and isinstance(policy.log_std, torch.Tensor)
+    if not (uses_std or uses_log_std):
+        raise ValueError("Policy has neither tensor `std` nor `log_std` parameter.")
+
+    with torch.no_grad():
+        if uses_std:
+            param = policy.std
+            param_name = "std"
+            before = param.detach().clone().to(dtype=torch.float32)
+        else:
+            param = policy.log_std
+            param_name = "log_std"
+            before = torch.exp(param.detach().clone().to(dtype=torch.float32))
+
+        mean_before = float(before.mean().item())
+        if mode == "scale_to_target_mean" and preserve_joint_ratios and mean_before > 1e-8:
+            scale = float(target_mean) / mean_before
+            after = torch.clamp(before * scale, min=float(min_std), max=float(max_std))
+        else:
+            clamped_target = max(float(min_std), min(float(max_std), float(target_mean)))
+            after = torch.full_like(before, clamped_target)
+
+        if uses_std:
+            param.copy_(after.to(device=param.device, dtype=param.dtype))
+            actual_after = param.detach().to(dtype=torch.float32)
+        else:
+            param.copy_(torch.log(after).to(device=param.device, dtype=param.dtype))
+            actual_after = torch.exp(param.detach().to(dtype=torch.float32))
+
+    if freeze and hasattr(param, "requires_grad_"):
+        param.requires_grad_(False)
+
+    return {
+        "enabled": True,
+        "mode": mode,
+        "param_name": param_name,
+        "target_mean": float(target_mean),
+        "min_std": float(min_std),
+        "max_std": float(max_std),
+        "preserve_joint_ratios": bool(preserve_joint_ratios),
+        "freeze": bool(freeze),
+        "std_before": [round(float(x), 6) for x in before.reshape(-1).cpu().tolist()],
+        "std_after": [round(float(x), 6) for x in actual_after.reshape(-1).cpu().tolist()],
+        "mean_before": round(mean_before, 6),
+        "mean_after": round(float(actual_after.mean().item()), 6),
+    }
 
 
 EXPANDABLE_FIRST_LAYER_KEYS = frozenset({"actor.0.weight", "critic.0.weight"})
@@ -561,6 +639,7 @@ def main() -> None:
     train_best_warmup_iters = int(train_section.get("best_warmup_iters", 10))
     train_reset_optimizer = bool(args.reset_optimizer or train_section.get("reset_optimizer_state", False))
     train_physical_prefill = dict(train_section.get("physical_prefill", {}))
+    train_resume_action_std = dict(train_section.get("resume_action_std", {}))
 
     backend = gs.gpu if device.startswith("cuda") and torch.cuda.is_available() else gs.cpu
     gs.init(backend=backend, logging_level="warning")
@@ -592,10 +671,17 @@ def main() -> None:
     )
 
     parent_checkpoint = None
+    parent_checkpoint_sha256 = None
     transfer_report = None
+    effective_learning_rate = float(ppo_cfg.get("learning_rate", 3.0e-4))
+    optimizer_state_count = None
+    resume_std_report: Dict[str, Any] = {"enabled": False}
+
     if args.resume:
         parent_checkpoint = args.resume
+        parent_checkpoint_sha256 = _sha256_file(args.resume)
         print(f"[train] Resuming from checkpoint: {args.resume} (reset_optimizer={train_reset_optimizer})")
+        # Steps 1-3: load checkpoint -> restore Actor/Critic -> clear Adam optimizer state if enabled
         expanded, transfer_report = load_checkpoint_with_obs_expansion(
             runner,
             args.resume,
@@ -605,8 +691,9 @@ def main() -> None:
             audit_inbox_dir=args.audit_inbox_dir,
         )
 
-        # Explicitly override learning_rate from YAML so optimizer doesn't keep stale LR
+        # Step 4: Explicitly override learning_rate from YAML so optimizer doesn't keep stale LR
         target_lr = float(ppo_cfg.get("learning_rate", 3.0e-4))
+        effective_learning_rate = target_lr
         if hasattr(runner.alg, "learning_rate"):
             runner.alg.learning_rate = target_lr
         applied_lrs: List[float] = []
@@ -614,12 +701,51 @@ def main() -> None:
             for pg in runner.alg.optimizer.param_groups:
                 pg["lr"] = target_lr
                 applied_lrs.append(float(pg["lr"]))
+            optimizer_state_count = len(runner.alg.optimizer.state)
         print(
             f"[train] Applied YAML learning_rate after resume: {target_lr} "
             f"(obs_expanded={expanded}, alg.learning_rate={getattr(runner.alg, 'learning_rate', None)}, "
-            f"optimizer_lrs={applied_lrs})"
+            f"optimizer_lrs={applied_lrs}, optimizer_state_count={optimizer_state_count})"
         )
 
+        # Step 5: Optional action std rescaling strictly AFTER resume + Adam reset + LR apply, BEFORE prefill
+        if train_resume_action_std.get("enabled", False):
+            policy_mod = _get_policy_module(runner)
+            resume_std_report = rescale_policy_std(
+                policy=policy_mod,
+                target_mean=float(train_resume_action_std.get("target_mean", 0.25)),
+                min_std=float(ppo_cfg.get("min_noise_std", 0.10)),
+                max_std=float(ppo_cfg.get("max_noise_std", 0.45)),
+                preserve_joint_ratios=bool(train_resume_action_std.get("preserve_joint_ratios", True)),
+                freeze=bool(train_resume_action_std.get("freeze", False)),
+                mode=str(train_resume_action_std.get("mode", "scale_to_target_mean")),
+            )
+            print(
+                f"[train] Rescaled policy action std ({resume_std_report['param_name']}): "
+                f"mean {resume_std_report['mean_before']:.4f} -> {resume_std_report['mean_after']:.4f} "
+                f"(target={resume_std_report['target_mean']:.4f}, freeze={resume_std_report['freeze']})"
+            )
+        else:
+            policy_mod = _get_policy_module(runner)
+            if policy_mod is not None:
+                if hasattr(policy_mod, "std") and isinstance(policy_mod.std, torch.Tensor):
+                    cur_s = policy_mod.std.detach().to(dtype=torch.float32)
+                elif hasattr(policy_mod, "log_std") and isinstance(policy_mod.log_std, torch.Tensor):
+                    cur_s = torch.exp(policy_mod.log_std.detach().to(dtype=torch.float32))
+                else:
+                    cur_s = None
+                if cur_s is not None:
+                    cur_list = [round(float(x), 6) for x in cur_s.reshape(-1).cpu().tolist()]
+                    cur_mean = round(float(cur_s.mean().item()), 6)
+                    resume_std_report = {
+                        "enabled": False,
+                        "std_before": cur_list,
+                        "std_after": cur_list,
+                        "mean_before": cur_mean,
+                        "mean_after": cur_mean,
+                    }
+
+    # Step 6: Deterministic physical prefill (strictly after std rescaling, before PPO iter 1)
     prefill_stats = None
     if train_physical_prefill.get("enabled", False):
         prefill_stats = run_physical_prefill(
@@ -636,6 +762,7 @@ def main() -> None:
         "run_id": run_id,
         "stage": stage,
         "parent_checkpoint": parent_checkpoint,
+        "parent_checkpoint_sha256": parent_checkpoint_sha256,
         "config_path": args.config,
         "train_randomize_reset": train_randomize_reset,
         "train_use_position_mixture": train_use_position_mixture,
@@ -644,11 +771,14 @@ def main() -> None:
         "train_init_at_random_ep_len": train_init_at_random_ep_len,
         "train_best_warmup_iters": train_best_warmup_iters,
         "train_reset_optimizer_state": train_reset_optimizer,
+        "optimizer_state_count": optimizer_state_count,
+        "effective_learning_rate": effective_learning_rate,
+        "resume_action_std": resume_std_report,
         "transfer_equivalence": transfer_report,
         "physical_prefill": prefill_stats,
         "num_obs": env.num_obs,
     }
-    with open(os.path.join(output_dir, "run_metadata.json"), "w", encoding="utf-8") as f:
+    with open(os.path.join(output_dir, "run_metadata.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(run_meta, f, indent=2)
 
     max_iters = int(cfg["ppo"]["max_iterations"])

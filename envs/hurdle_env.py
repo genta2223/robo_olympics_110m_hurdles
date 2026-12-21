@@ -385,6 +385,8 @@ class HurdleEnv:
         self.prev_landing_offset = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.time_since_prev_landing = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.prev_landing_valid = torch.zeros(self.num_envs, device=self.device, dtype=torch.bool)
+        self.prev_landing_hurdle_id = torch.full((self.num_envs,), -1, device=self.device, dtype=torch.long)
+        self.flight_crossed_hurdle_id = torch.full((self.num_envs,), -1, device=self.device, dtype=torch.long)
         self.current_airborne_duration = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.prefill_partial_episode = torch.zeros(self.num_envs, device=self.device, dtype=torch.bool)
 
@@ -677,7 +679,9 @@ class HurdleEnv:
         all_airborne_prev = ~self.prev_foot_in_contact.any(dim=1)
 
         # Phase84 continuous airborne duration & previous-hurdle landing history (independent of Verified)
-        if hasattr(self, "current_airborne_duration"):
+        has_phase84_landing = hasattr(self, "current_airborne_duration")
+        prev_air_dur = None
+        if has_phase84_landing:
             prev_air_dur = self.current_airborne_duration.clone()
             self.current_airborne_duration = torch.where(
                 all_airborne_now,
@@ -689,23 +693,14 @@ class HurdleEnv:
                 self.time_since_prev_landing + self.dt,
                 torch.zeros_like(self.time_since_prev_landing),
             )
-            landing_now = (
-                all_airborne_prev
-                & (~all_airborne_now)
-                & (prev_air_dur >= (self.min_flight_steps * self.dt - 1e-6))
-                & (prev_air_dur <= (self.max_flight_steps * self.dt + 1e-6))
-            )
-            if bool(landing_now.any().item()):
-                nearest_h = torch.argmin(torch.abs(self.hurdle_initial_x - robot_x.unsqueeze(1)), dim=1)
-                nearest_hx = self.hurdle_initial_x.gather(1, nearest_h.unsqueeze(1)).squeeze(1)
-                land_off = robot_x - nearest_hx
-                self.prev_landing_offset = torch.where(landing_now, land_off, self.prev_landing_offset)
-                self.time_since_prev_landing = torch.where(
-                    landing_now,
-                    torch.zeros_like(self.time_since_prev_landing),
-                    self.time_since_prev_landing,
+            # Clear flight_crossed_hurdle_id at the start of a new airborne cycle
+            if hasattr(self, "flight_crossed_hurdle_id"):
+                new_flight_start = all_airborne_now & (~all_airborne_prev)
+                self.flight_crossed_hurdle_id = torch.where(
+                    new_flight_start,
+                    torch.full_like(self.flight_crossed_hurdle_id, -1),
+                    self.flight_crossed_hurdle_id,
                 )
-                self.prev_landing_valid = self.prev_landing_valid | landing_now
 
         w_contact = float(self.reward_weights.get("hurdle_contact", -5.0))
         w_knock = float(self.reward_weights.get("hurdle_knockdown", -8.0))
@@ -978,6 +973,13 @@ class HurdleEnv:
             all_feet_air_at_cross = (foot_z_at_cross > self.foot_contact_height_thresh).all(dim=1)
             phys_cross_now = self.phys_cycle_active[:, h_idx] & bar_cross & all_feet_air_at_cross & (~contacted_now)
             self.phys_cycle_crossed[:, h_idx] |= phys_cross_now
+            if hasattr(self, "flight_crossed_hurdle_id"):
+                airborne_bar_cross = (all_airborne_prev | all_airborne_now) & bar_cross & all_feet_air_at_cross
+                self.flight_crossed_hurdle_id = torch.where(
+                    airborne_bar_cross,
+                    torch.full_like(self.flight_crossed_hurdle_id, h_idx),
+                    self.flight_crossed_hurdle_id,
+                )
 
             flight_end = all_airborne_prev & (~all_airborne_now)
             phys_valid_landing = (
@@ -1119,6 +1121,38 @@ class HurdleEnv:
             can_relax = in_jump_phase & (self.hurdle_relax_steps[:, h_idx] < self.max_phase_relax_steps)
             self.hurdle_relax_steps[:, h_idx] += can_relax.long()
             any_relax_active |= can_relax
+
+        # Phase84 landing history state machine: update ONLY on valid airborne-bar-crossing landings
+        if has_phase84_landing and prev_air_dur is not None and hasattr(self, "flight_crossed_hurdle_id"):
+            landing_now = (
+                all_airborne_prev
+                & (~all_airborne_now)
+                & (prev_air_dur >= (self.min_flight_steps * self.dt - 1e-6))
+                & (prev_air_dur <= (self.max_flight_steps * self.dt + 1e-6))
+            )
+            valid_hurdle_landing = landing_now & (self.flight_crossed_hurdle_id >= 0)
+            if bool(valid_hurdle_landing.any().item()):
+                safe_hid = torch.clamp(self.flight_crossed_hurdle_id, min=0)
+                crossed_hx = self.hurdle_initial_x.gather(1, safe_hid.unsqueeze(1)).squeeze(1)
+                land_off = robot_x - crossed_hx
+                self.prev_landing_hurdle_id = torch.where(
+                    valid_hurdle_landing,
+                    self.flight_crossed_hurdle_id,
+                    self.prev_landing_hurdle_id,
+                )
+                self.prev_landing_offset = torch.where(valid_hurdle_landing, land_off, self.prev_landing_offset)
+                self.time_since_prev_landing = torch.where(
+                    valid_hurdle_landing,
+                    torch.zeros_like(self.time_since_prev_landing),
+                    self.time_since_prev_landing,
+                )
+                self.prev_landing_valid = self.prev_landing_valid | valid_hurdle_landing
+            # End of airborne cycle clears flight_crossed_hurdle_id
+            self.flight_crossed_hurdle_id = torch.where(
+                ~all_airborne_now,
+                torch.full_like(self.flight_crossed_hurdle_id, -1),
+                self.flight_crossed_hurdle_id,
+            )
 
         self.in_jump_phase[:] = any_relax_active
         if any_relax_active.any():
@@ -1268,17 +1302,28 @@ class HurdleEnv:
                 spacing_norm = torch.zeros((self.num_envs, 1), device=self.device, dtype=torch.float32)
                 next_valid = torch.zeros((self.num_envs, 1), device=self.device, dtype=torch.float32)
 
+            landing_valid = self.prev_landing_valid
+            if hasattr(self, "prev_landing_hurdle_id"):
+                valid_history = (
+                    has_act_idx
+                    & (target_idx > 0)
+                    & self.prev_landing_valid
+                    & (self.prev_landing_hurdle_id == (target_idx - 1))
+                )
+            else:
+                valid_history = landing_valid
+
             landing_offset_norm = torch.where(
-                self.prev_landing_valid,
+                valid_history,
                 torch.clamp(self.prev_landing_offset / 0.60, -1.0, 1.0),
                 torch.zeros_like(self.prev_landing_offset),
             ).unsqueeze(1)
             landing_age_norm = torch.where(
-                self.prev_landing_valid,
+                valid_history,
                 torch.clamp(self.time_since_prev_landing / 2.50, 0.0, 1.0),
                 torch.zeros_like(self.time_since_prev_landing),
             ).unsqueeze(1)
-            landing_valid = self.prev_landing_valid.to(dtype=torch.float32).unsqueeze(1)
+            landing_valid = valid_history.to(dtype=torch.float32).unsqueeze(1)
             airborne_duration_norm = torch.clamp(self.current_airborne_duration / 0.45, 0.0, 1.0).unsqueeze(1)
             obs_parts.extend(
                 [spacing_norm, next_valid, landing_offset_norm, landing_age_norm, landing_valid, airborne_duration_norm]
@@ -1431,6 +1476,10 @@ class HurdleEnv:
             self.time_since_prev_landing[envs_idx] = 0.0
             self.prev_landing_valid[envs_idx] = False
             self.current_airborne_duration[envs_idx] = 0.0
+        if hasattr(self, "prev_landing_hurdle_id"):
+            self.prev_landing_hurdle_id[envs_idx] = -1
+        if hasattr(self, "flight_crossed_hurdle_id"):
+            self.flight_crossed_hurdle_id[envs_idx] = -1
         if hasattr(self, "prefill_partial_episode"):
             self.prefill_partial_episode[envs_idx] = False
 
