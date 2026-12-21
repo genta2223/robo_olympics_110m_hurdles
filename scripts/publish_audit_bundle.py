@@ -332,13 +332,34 @@ def collect_run_artifacts(
         ("stage3a_v41_limbo.json", "diagnose_stage3a_v41_limbo.json"),
         ("stage3a_v41_transfer_equivalence.json", "stage3a_v41_transfer_equivalence.json"),
         ("posture_tracking_curve.png", "posture_tracking_curve.png"),
+        ("stage3a_v42_d0_router.json", "diagnose_stage3a_v42_d0_router.json"),
+        ("stage3a_v42_l3_mixed.json", "diagnose_stage3a_v42_l3_mixed.json"),
+        ("stage3a_v42_transfer_equivalence.json", "stage3a_v42_transfer_equivalence.json"),
     ]:
         hit = _find_first([(run_subdir, src_fname), (inbox_dir, src_fname), (repo_audit_dir, src_fname)])
         if hit:
             found[tgt_name] = hit
 
+    # Stage 3A-v4.2 strict whitelist (7 collected files + manifest.json = 8 required files)
+    if run_id.startswith("stage3a_v42"):
+        v42_required = (
+            "summary.json",
+            "stage3a_v42_d0_router.json",
+            "stage3a_v42_l3_mixed.json",
+            "stage3a_v42_transfer_equivalence.json",
+            "learning_curve.png",
+            "keyframes.png",
+            "eval.mp4",
+        )
+        missing = [k for k in v42_required if k not in found]
+        if missing:
+            raise FileNotFoundError(
+                f"Stage 3A-v4.2 bundle missing required artifact(s) for {run_id}: {missing}"
+            )
+        found = {k: found[k] for k in v42_required}
+
     # Stage 3A-v4.1 strict whitelist (8 collected files + manifest.json = 9 required files)
-    if run_id.startswith("stage3a_v41"):
+    elif run_id.startswith("stage3a_v41"):
         v41_required = (
             "summary.json",
             "stage3a_v41_l0.json",
@@ -486,6 +507,9 @@ def update_main_json_logs(
         "stage3a_v41_l0.json": "diagnose_stage3a_v41_l0.json",
         "stage3a_v41_limbo.json": "diagnose_stage3a_v41_limbo.json",
         "stage3a_v41_transfer_equivalence.json": "stage3a_v41_transfer_equivalence.json",
+        "stage3a_v42_d0_router.json": "diagnose_stage3a_v42_d0_router.json",
+        "stage3a_v42_l3_mixed.json": "diagnose_stage3a_v42_l3_mixed.json",
+        "stage3a_v42_transfer_equivalence.json": "stage3a_v42_transfer_equivalence.json",
     }
     for key, dest_fname in mapping.items():
         if key not in artifacts:

@@ -521,8 +521,18 @@ class HurdleEnv:
         self.fixed_virtual_crouch_target_z: Optional[float] = None
         self.bar_depth_m: float = float(env_cfg.get("bar_depth_m", 0.025))
         self.height_tracking_width_m: float = float(env_cfg.get("height_tracking_width_m", 0.035))
-        self.crouch_peak_excess_max = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
+        self.v42_cfg: Dict[str, Any] = dict(env_cfg.get("v42", {}) or {})
+        self.v42_enabled: bool = bool(self.v42_cfg.get("enabled", False))
+        self.crouch_peak_excess_max = torch.zeros(
+            (self.num_envs, max(self.num_hurdles, 1)), device=self.device, dtype=torch.float32
+        )
         self.newly_crouch_peak_excess = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
+        self.prev_part_top_z = torch.full((self.num_envs, 3), 0.40, device=self.device, dtype=torch.float32)
+        self.part_top_vz = torch.zeros((self.num_envs, 3), device=self.device, dtype=torch.float32)
+        self.v42_local_part_overlap = torch.zeros((self.num_envs, 3), device=self.device, dtype=torch.bool)
+        self.v42_local_part_margin = torch.zeros((self.num_envs, 3), device=self.device, dtype=torch.float32)
+        self.v42_pred_approach_mask = torch.zeros((self.num_envs, 3), device=self.device, dtype=torch.bool)
+        self.v42_pred_part_margin = torch.zeros((self.num_envs, 3), device=self.device, dtype=torch.float32)
         self.hurdle_local_under_overlap_seen = torch.zeros(
             (self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool
         )
@@ -828,7 +838,7 @@ class HurdleEnv:
             self.ep_max_x[:] = torch.maximum(self.ep_max_x, robot_x)
             mono_dx = torch.clamp(self.ep_max_x - prev_max_x, 0.0, 0.06)
 
-            # Stage 3A-v4.1: monotonic crouch_peak_excess event buffer (runs for both L0 and L1/L2)
+            # Stage 3A-v4.1/v4.2: monotonic crouch_peak_excess event buffer (per-hurdle safe)
             if hasattr(self, "newly_crouch_peak_excess") and hasattr(self, "crouch_peak_excess_max"):
                 pcmd = self.compute_posture_command()
                 in_cw = pcmd["in_crouch_window"]
@@ -838,11 +848,50 @@ class HurdleEnv:
                     torch.relu(self.body_top_z + 0.015 - ceil_bot),
                     torch.zeros_like(self.body_top_z),
                 )
-                prev_peak = self.crouch_peak_excess_max.clone()
-                new_peak = torch.where(in_cw, torch.maximum(prev_peak, cur_exc), prev_peak)
+                if self.crouch_peak_excess_max.ndim == 2:
+                    if self.num_hurdles > 0:
+                        _, _, pk_tidx = self._get_active_hurdle_targets_with_idx()
+                        pk_idx_col = pk_tidx.unsqueeze(1)
+                    else:
+                        pk_idx_col = torch.zeros((self.num_envs, 1), device=self.device, dtype=torch.long)
+                    prev_peak = self.crouch_peak_excess_max.gather(1, pk_idx_col).squeeze(1)
+                    new_peak = torch.where(in_cw, torch.maximum(prev_peak, cur_exc), prev_peak)
+                    self.crouch_peak_excess_max.scatter_(1, pk_idx_col, new_peak.unsqueeze(1))
+                else:
+                    prev_peak = self.crouch_peak_excess_max.clone()
+                    new_peak = torch.where(in_cw, torch.maximum(prev_peak, cur_exc), prev_peak)
+                    self.crouch_peak_excess_max[:] = new_peak
                 delta_peak = torch.relu(new_peak - prev_peak)
-                self.crouch_peak_excess_max[:] = new_peak
                 self.newly_crouch_peak_excess[:] = torch.clamp(delta_peak / 0.03, 0.0, 3.0)
+
+            # Stage 3A-v4.2: per-part local & predicted headroom margins (head, center, back)
+            if hasattr(self, "prev_part_top_z") and hasattr(self, "part_top_vz"):
+                part_top_now = torch.stack([head_top_z, center_top_z, back_top_z], dim=-1)
+                self.part_top_vz[:] = (part_top_now - self.prev_part_top_z) / max(self.dt, 1e-4)
+                self.prev_part_top_z[:] = part_top_now
+                if bool(getattr(self, "v42_enabled", False)) and self.num_hurdles > 0 and hasattr(self, "hurdle_bar_bottom_z"):
+                    has_act_v42, target_hx_v42, tidx_v42 = self._get_active_hurdle_targets_with_idx()
+                    bar_bot_col = self.hurdle_bar_bottom_z.gather(1, tidx_v42.unsqueeze(1))  # (N, 1)
+                    hx_v42_col = target_hx_v42.unsqueeze(1)
+                    part_x = torch.stack([head_pos[:, 0], robot_x, back_pos[:, 0]], dim=-1)
+                    bar_half_d = 0.5 * float(getattr(self, "bar_depth_m", 0.025))
+                    part_half_x = torch.tensor(
+                        [0.075 + bar_half_d, 0.140 + bar_half_d, 0.120 + bar_half_d],
+                        device=self.device,
+                        dtype=torch.float32,
+                    ).unsqueeze(0)
+                    self.v42_local_part_overlap[:] = has_act_v42.unsqueeze(1) & (torch.abs(part_x - hx_v42_col) <= part_half_x)
+                    self.v42_local_part_margin[:] = bar_bot_col - part_top_now
+
+                    dx_part = hx_v42_col - part_x
+                    self.v42_pred_approach_mask[:] = has_act_v42.unsqueeze(1) & (dx_part > 0.0) & (dx_part <= 1.20)
+                    vx_safe_col = torch.clamp(vx, min=0.50).unsqueeze(1)
+                    ttc = torch.clamp(dx_part / vx_safe_col, 0.0, 0.20)
+                    pred_top = part_top_now + self.part_top_vz * ttc
+                    self.v42_pred_part_margin[:] = bar_bot_col - pred_top
+                elif hasattr(self, "v42_local_part_overlap"):
+                    self.v42_local_part_overlap.zero_()
+                    self.v42_pred_approach_mask.zero_()
 
         if self.num_hurdles == 0:
             return
@@ -2295,6 +2344,13 @@ class HurdleEnv:
         if hasattr(self, "crouch_peak_excess_max"):
             self.crouch_peak_excess_max[envs_idx] = 0.0
             self.newly_crouch_peak_excess[envs_idx] = 0.0
+        if hasattr(self, "prev_part_top_z"):
+            self.prev_part_top_z[envs_idx] = (reset_pos[:, 2:3] + 0.08).expand(-1, 3)
+            self.part_top_vz[envs_idx] = 0.0
+            self.v42_local_part_overlap[envs_idx] = False
+            self.v42_local_part_margin[envs_idx] = 0.0
+            self.v42_pred_approach_mask[envs_idx] = False
+            self.v42_pred_part_margin[envs_idx] = 0.0
         self.pos_x_history[envs_idx] = reset_pos[:, 0:1]
         self.base_quat[envs_idx] = reset_quat
         self.base_roll[envs_idx] = 0.0

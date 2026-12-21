@@ -410,6 +410,30 @@ def reward_crouch_speed_tracking(env: HurdleEnv) -> torch.Tensor:
     return torch.where(in_zone, vx_track * z_track, torch.zeros_like(vx_track))
 
 
+def reward_crouch_local_margin_deficit(env: HurdleEnv) -> torch.Tensor:
+    """Stage 3A-v4.2 continuous penalty on worst per-part headroom deficit while overlapping bar (scaled by dt)."""
+    if not bool(getattr(env, "v42_enabled", False)) or not hasattr(env, "v42_local_part_overlap"):
+        return torch.zeros_like(env.rew_buf)
+    ov = env.v42_local_part_overlap
+    margin = env.v42_local_part_margin
+    deficit = torch.relu((0.015 - margin) / 0.025)
+    loss = torch.nn.functional.smooth_l1_loss(deficit, torch.zeros_like(deficit), reduction="none")
+    masked = torch.where(ov, loss, torch.zeros_like(loss))
+    return masked.amax(dim=-1)
+
+
+def reward_crouch_predicted_margin_deficit(env: HurdleEnv) -> torch.Tensor:
+    """Stage 3A-v4.2 continuous penalty on worst per-part predicted headroom deficit during approach (scaled by dt)."""
+    if not bool(getattr(env, "v42_enabled", False)) or not hasattr(env, "v42_pred_approach_mask"):
+        return torch.zeros_like(env.rew_buf)
+    mask = env.v42_pred_approach_mask
+    margin = env.v42_pred_part_margin
+    deficit = torch.relu((0.015 - margin) / 0.030)
+    loss = torch.nn.functional.smooth_l1_loss(deficit, torch.zeros_like(deficit), reduction="none")
+    masked = torch.where(mask, loss, torch.zeros_like(loss))
+    return masked.amax(dim=-1)
+
+
 def reward_crouch_clearance_quality(env: HurdleEnv) -> torch.Tensor:
     """Continuous speed-gated headroom clearance quality under virtual/real bar ceiling (scaled by dt)."""
     in_zone, _, _, ceiling_bot = _crouch_zone_targets(env)
@@ -482,6 +506,8 @@ REWARD_REGISTRY: Dict[str, Callable[["HurdleEnv"], torch.Tensor]] = {
     "crouch_local_excess": reward_crouch_local_excess,
     "crouch_peak_excess": reward_crouch_peak_excess,
     "crouch_speed_tracking": reward_crouch_speed_tracking,
+    "crouch_local_margin_deficit": reward_crouch_local_margin_deficit,
+    "crouch_predicted_margin_deficit": reward_crouch_predicted_margin_deficit,
     "crouch_clearance_quality": reward_crouch_clearance_quality,
     "crouch_top_vz_sq": reward_crouch_top_vz_sq,
     "crouch_pitch_sq": reward_crouch_pitch_sq,
