@@ -21,6 +21,9 @@ class TrackArtifacts:
     hurdle_height_m: float = 0.0
     hurdle_width_m: float = 1.4
     finish_line_x: float = 8.0
+    adaptive_height_enabled: bool = False
+    hurdle_bar_thickness_m: float = 0.03
+    hurdle_post_entities: List[Any] = field(default_factory=list)
 
 
 def _generate_l_hurdle_urdf(
@@ -98,7 +101,20 @@ def _generate_l_hurdle_urdf(
     return urdf_path, target_rho
 
 
-def build_track(scene: gs.Scene, track_cfg: Dict[str, Any]) -> TrackArtifacts:
+def _adaptive_bar_color(bar_top_z: float) -> Tuple[float, float, float, float]:
+    """Color-code adaptive hurdle bar by height band: Red (<=0.14m), Yellow (0.14-0.26m), Blue/Cyan (>=0.26m)."""
+    if bar_top_z <= 0.14:
+        return (0.90, 0.20, 0.18, 1.0)  # Red (Jump band)
+    if bar_top_z < 0.26:
+        return (0.96, 0.80, 0.12, 1.0)  # Yellow (Mid cheat-emergence band)
+    return (0.12, 0.72, 0.95, 1.0)  # Cyan/Blue (Limbo band)
+
+
+def build_track(
+    scene: gs.Scene,
+    track_cfg: Dict[str, Any],
+    adaptive_height_cfg: Dict[str, Any] | None = None,
+) -> TrackArtifacts:
     """Populate a Genesis scene with a red tartan track, white lane lines, and dynamic hurdles."""
     length_m = float(track_cfg.get("length_m", 10.0))
     finish_line_x = float(track_cfg.get("finish_line_x", length_m - 2.0))
@@ -172,11 +188,57 @@ def build_track(scene: gs.Scene, track_cfg: Dict[str, Any]) -> TrackArtifacts:
         )
     )
 
-    # Dynamic L-shaped hurdles
+    # Dynamic L-shaped hurdles (Stage 2C) OR Adaptive-height hollow gates (Stage 3A)
     hurdle_entities: List[Any] = []
+    hurdle_post_entities: List[Any] = []
     hurdle_init_positions: List[Tuple[float, float, float]] = []
 
-    if hurdle_positions and hurdle_height > 0.0:
+    ah_cfg = adaptive_height_cfg or {}
+    ah_enabled = bool(ah_cfg.get("enabled", False))
+    bar_thickness = float(ah_cfg.get("bar_thickness_m", 0.03))
+
+    if ah_enabled and hurdle_positions:
+        # Stage 3A: Side posts placed at lane edges (hollow underneath for limbo), plus height-adjustable crossbar
+        post_w = 0.035
+        post_d = 0.035
+        post_h = float(ah_cfg.get("post_height_m", 0.44))
+        post_y = max(0.30, hurdle_width * 0.5)
+        post_surface = gs.surfaces.Default(color=(0.82, 0.84, 0.88, 1.0), roughness=0.5)
+        init_heights = list(ah_cfg.get("init_bar_heights_m", []))
+        bar_d = 0.025
+
+        for idx, x_pos in enumerate(hurdle_positions):
+            hx = float(x_pos)
+            bar_top = float(init_heights[idx]) if idx < len(init_heights) else float(hurdle_height or 0.10)
+            bar_cz = max(bar_thickness * 0.5, bar_top - 0.5 * bar_thickness)
+            # Left and right side posts at y = +/- (hurdle_width / 2)
+            for sign in (-1.0, 1.0):
+                post_ent = scene.add_entity(
+                    morph=gs.morphs.Box(
+                        size=(post_d, post_w, post_h),
+                        pos=(hx, sign * post_y, post_h * 0.5),
+                        fixed=True,
+                        collision=True,
+                    ),
+                    surface=post_surface,
+                )
+                hurdle_post_entities.append(post_ent)
+
+            bar_surface = gs.surfaces.Default(color=_adaptive_bar_color(bar_top), roughness=0.4)
+            bar_init_pos = (hx, 0.0, bar_cz)
+            bar_ent = scene.add_entity(
+                morph=gs.morphs.Box(
+                    size=(bar_d, hurdle_width, bar_thickness),
+                    pos=bar_init_pos,
+                    fixed=True,
+                    collision=True,
+                ),
+                surface=bar_surface,
+            )
+            hurdle_entities.append(bar_ent)
+            hurdle_init_positions.append(bar_init_pos)
+
+    elif hurdle_positions and hurdle_height > 0.0:
         urdf_path, target_rho = _generate_l_hurdle_urdf(
             height_m=hurdle_height,
             width_m=hurdle_width,
@@ -205,4 +267,7 @@ def build_track(scene: gs.Scene, track_cfg: Dict[str, Any]) -> TrackArtifacts:
         hurdle_height_m=hurdle_height if hurdle_entities else 0.0,
         hurdle_width_m=hurdle_width,
         finish_line_x=finish_line_x,
+        adaptive_height_enabled=ah_enabled,
+        hurdle_bar_thickness_m=bar_thickness,
+        hurdle_post_entities=hurdle_post_entities,
     )

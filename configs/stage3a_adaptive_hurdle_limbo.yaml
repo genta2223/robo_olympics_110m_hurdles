@@ -1,0 +1,192 @@
+# Stage 3A: Adaptive Hurdle-Limbo (88-dim, variable bar height 0.08-0.36m, autonomous jump/limbo)
+stage: stage3a_adaptive_hurdle_limbo
+seed: 51
+observations:
+  num_obs: 88
+  hurdle_target_switch: geometric_pass
+train:
+  randomize_reset: true
+  use_position_mixture: false
+  init_at_random_ep_len: false
+  best_warmup_iters: 10
+  reset_optimizer_state: true
+  physical_prefill:
+    enabled: true
+    steps: 512
+    reset_seed: 30051
+    deterministic_policy: true
+  resume_action_std:
+    enabled: true
+    mode: scale_to_target_mean
+    target_mean: 0.3
+    preserve_joint_ratios: true
+    freeze: false
+  expected_parent_sha256: 6c1428adc5e61897df4ac2de5a88a000259736d1b2936d4e498c9e31a69ceea0
+curriculum:
+  stages: []
+env:
+  num_envs: 2048
+  dt: 0.02
+  substeps: 2
+  episode_length_s: 15.0
+  action_scale: 0.25
+  clip_actions: 10.0
+  kp: 25.0
+  kv: 0.6
+  target_vx: 1.4
+  tracking_velocity_width: 0.75
+  jump_tracking_velocity_width: 1.1
+  base_height_target: 0.32
+  start_x: -0.45
+  termination_roll_deg: 45.0
+  termination_pitch_deg: 50.0
+  termination_base_height: 0.15
+  out_of_lane_grace_s: 0.1
+  hurdle_x_jitter_m: 0.0
+  nominal_position_probability: 0.0
+  spacing_sampling:
+    enabled: true
+    fixed_layout_probability: 0.3
+    first_hurdle_x_m: 5.0
+    nominal_spacing_m: 3.5
+    d12_jitter_m: 0.05
+    d23_jitter_m: 0.05
+    minimum_spacing_m: 3.3
+  hurdle_contact_tilt_deg: 8.0
+  hurdle_contact_disp_m: 0.03
+  hurdle_knock_tilt_deg: 35.0
+  hurdle_knock_disp_m: 0.18
+  foot_radius: 0.022
+  foot_contact_height_thresh: 0.035
+  min_foot_clearance_m: 0.015
+  target_foot_clearance_m: 0.035
+  clearance_sigmoid_width_m: 0.015
+  torso_bypass_y_m: 0.35
+  foot_pass_margin_x_m: 0.05
+  foot_approach_window_m: 0.4
+  foot_approach_peak_m: 0.12
+  foot_approach_sigma_m: 0.18
+  foot_approach_cap: 2.0
+  post_pass_stable_s: 0.3
+  post_pass_confirm_timeout_steps: 40
+  missed_crossing_margin_x_m: 0.8
+  hurdle_penalty_floor: -8.0
+  landing_roll_deg: 25.0
+  landing_pitch_deg: 30.0
+  landing_min_height_m: 0.2
+  landing_min_vx_mps: 0.5
+  max_phase_relax_s: 0.95
+  max_takeoff_to_flight_s: 0.2
+  min_flight_s: 0.06
+  max_flight_s: 0.45
+  stall_grace_s: 1.0
+  stall_window_s: 1.0
+  stall_min_progress_m: 0.15
+  adaptive_height:
+    enabled: true
+    bar_thickness_m: 0.03
+    min_base_height_m: 0.11
+    low_range_m:
+    - 0.08
+    - 0.14
+    mid_range_m:
+    - 0.15
+    - 0.25
+    high_range_m:
+    - 0.26
+    - 0.36
+    band_probs:
+    - 0.4
+    - 0.2
+    - 0.4
+    suppress_jump_shaping_on_high_bar: true
+track:
+  length_m: 20.0
+  finish_line_x: 16.0
+  lane_width_m: 1.8
+  hurdle_positions:
+  - 5.0
+  - 8.5
+  - 12.0
+  hurdle_height_m: 0.1
+  hurdle_width_m: 1.4
+  hurdle_mass_kg: 0.5
+reward_weights:
+  tracking_lin_vel_x: 6.0
+  forward_progress: 2.0
+  tracking_heading: 1.5
+  tracking_ang_vel_z: 0.6
+  tracking_lane: 1.8
+  alive_bonus: 0.1
+  lateral_velocity: -1.0
+  lane_boundary: -2.0
+  orientation_flat: -1.0
+  ang_vel_xy: -0.03
+  action_rate: -0.003
+  torque_l2: -3.0e-05
+  foot_approach: 4.0
+  jump_takeoff: 0.75
+  jump_flight: 0.75
+  airborne_bar_landing: 0.0
+  verified_airborne_clearance: 1.5
+  safe_airborne_quality: 0.0
+  foot_clearance: 6.0
+  foot_worst_margin: 3.0
+  landing_stability: 3.0
+  hurdle_clearance: 15.0
+  jump_clearance_bonus: 3.0
+  hurdle_contact: -5.0
+  hurdle_knockdown: -8.0
+  hurdle_bypass: -8.0
+  missed_crossing: -5.0
+  invalid_finish: -5.0
+  stall_penalty: -3.0
+  finish_bonus: 15.0
+  fall_penalty: -7.5
+  out_of_lane_penalty: -5.0
+  limbo_speed_bonus: 3.0
+ppo:
+  max_iterations: 100
+  num_steps_per_env: 32
+  save_interval: 20
+  policy_hidden_dims:
+  - 512
+  - 256
+  - 128
+  critic_hidden_dims:
+  - 512
+  - 256
+  - 128
+  activation: elu
+  init_noise_std: 0.5
+  min_noise_std: 0.1
+  max_noise_std: 0.45
+  learning_rate: 1.0e-05
+  schedule: fixed
+  clip_param: 0.15
+  entropy_coef: 0.0003
+  num_learning_epochs: 4
+  num_mini_batches: 4
+  gamma: 0.99
+  lam: 0.95
+  desired_kl: 0.005
+  max_grad_norm: 0.5
+eval:
+  num_eval_episodes: 100
+  max_steps: 750
+  video_fps: 50
+  randomize_reset: true
+  eval_init_y_range: 0.1
+  eval_init_yaw_deg: 5.0
+  eval_init_dof_noise: 0.02
+  camera_res:
+  - 640
+  - 480
+  camera_offset:
+  - 0.6
+  - -2.8
+  - 0.9
+  camera_lookat_offset:
+  - 0.8
+  - 0.0
+  - 0.3

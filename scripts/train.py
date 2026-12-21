@@ -362,13 +362,18 @@ def load_checkpoint_with_obs_expansion(
 
     if output_dir:
         os.makedirs(output_dir, exist_ok=True)
-        for fname in ("v7e_transfer_equivalence.json", "v7b_transfer_equivalence.json"):
+        out_fnames = ["v7e_transfer_equivalence.json", "v7b_transfer_equivalence.json"]
+        inbox_fname = "v7e_transfer_equivalence.json"
+        if dst_dim == 88:
+            out_fnames.append("stage3a_transfer_equivalence.json")
+            inbox_fname = "stage3a_transfer_equivalence.json"
+        for fname in out_fnames:
             with open(os.path.join(output_dir, fname), "w", encoding="utf-8", newline="\n") as f:
                 json.dump(report, f, indent=2)
                 f.write("\n")
         if audit_inbox_dir:
             os.makedirs(audit_inbox_dir, exist_ok=True)
-            with open(os.path.join(audit_inbox_dir, "v7e_transfer_equivalence.json"), "w", encoding="utf-8", newline="\n") as f:
+            with open(os.path.join(audit_inbox_dir, inbox_fname), "w", encoding="utf-8", newline="\n") as f:
                 json.dump(report, f, indent=2)
                 f.write("\n")
 

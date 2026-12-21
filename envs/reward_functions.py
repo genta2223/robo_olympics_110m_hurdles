@@ -23,6 +23,7 @@ EVENT_REWARD_NAMES = frozenset(
         "landing_stability",
         "hurdle_clearance",
         "jump_clearance_bonus",
+        "limbo_speed_bonus",
         "hurdle_contact",
         "hurdle_knockdown",
         "hurdle_bypass",
@@ -203,6 +204,14 @@ def reward_jump_clearance_bonus(env: HurdleEnv) -> torch.Tensor:
     return env.newly_jump_cleared_count.to(dtype=torch.float32)
 
 
+def reward_limbo_speed_bonus(env: HurdleEnv) -> torch.Tensor:
+    """One-shot speed-retention bonus on finalized under-bar (limbo) clearance (not scaled by dt)."""
+    buf = getattr(env, "newly_limbo_speed_bonus", None)
+    if buf is None:
+        return torch.zeros_like(env.rew_buf)
+    return buf
+
+
 def reward_hurdle_contact(env: HurdleEnv) -> torch.Tensor:
     """Capped one-shot penalty on hurdle contact/disturbance."""
     return env.newly_contacted_weight
@@ -280,6 +289,7 @@ REWARD_REGISTRY: Dict[str, Callable[["HurdleEnv"], torch.Tensor]] = {
     "landing_stability": reward_landing_stability,
     "hurdle_clearance": reward_hurdle_clearance,
     "jump_clearance_bonus": reward_jump_clearance_bonus,
+    "limbo_speed_bonus": reward_limbo_speed_bonus,
     "hurdle_contact": reward_hurdle_contact,
     "hurdle_knockdown": reward_hurdle_knockdown,
     "hurdle_bypass": reward_hurdle_bypass,

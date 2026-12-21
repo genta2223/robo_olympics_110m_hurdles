@@ -255,6 +255,7 @@ def _build_hurdle_test_env(
     env.torques = torch.zeros((num_envs, 12), dtype=torch.float32)
     env.base_pos = env.robot.pos.clone()
     env.last_base_pos_x = env.robot.pos[:, 0].clone()
+    env.last_base_pos_z = env.robot.pos[:, 2].clone()
     env.pos_x_history = env.robot.pos[:, 0:1].repeat(1, env.stall_window_steps)
     env.base_quat = env.robot.quat.clone()
     env.base_roll = torch.zeros(num_envs, dtype=torch.float32)
@@ -296,6 +297,18 @@ def _build_hurdle_test_env(
     env.hurdle_missed = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_failed = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_cleared = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
+    env.adaptive_height_enabled = False
+    env.adaptive_height_cfg = {}
+    env.bar_thickness_m = 0.03
+    env.suppress_jump_shaping_on_high_bar = True
+    env.fixed_adaptive_heights = None
+    env.hurdle_bar_top_z = torch.full((num_envs, num_hurdles), float(hurdle_height_m), dtype=torch.float32)
+    env.hurdle_bar_bottom_z = torch.clamp(env.hurdle_bar_top_z - env.bar_thickness_m, min=0.0)
+    env.hurdle_over_cleared = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
+    env.hurdle_under_cleared = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
+    env.hurdle_cross_base_z = torch.full((num_envs, num_hurdles), float("nan"), dtype=torch.float32)
+    env.hurdle_cross_vx = torch.zeros((num_envs, num_hurdles), dtype=torch.float32)
+    env.newly_limbo_speed_bonus = torch.zeros(num_envs, dtype=torch.float32)
     env.hurdle_jump_flight_achieved = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_jump_landed = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
     env.hurdle_cycle_airborne_crossed = torch.zeros((num_envs, num_hurdles), dtype=torch.bool)
@@ -1817,6 +1830,159 @@ class TestHurdleClearance(unittest.TestCase):
 
         # Input tensor must remain untouched
         self.assertEqual(float(torch.max(torch.abs(x - x_orig)).item()), 0.0)
+
+    def test_48_adaptive_height_disabled_preserves_stage2c_behavior(self) -> None:
+        """When adaptive_height_enabled=False, 84-dim obs and over-bar Stage 2C behavior remain unchanged."""
+        env = _build_hurdle_test_env(hurdle_positions=[5.0, 8.5, 12.0], hurdle_height_m=0.10, num_obs=84)
+        self.assertFalse(env.adaptive_height_enabled)
+        env._compute_observations()
+        self.assertEqual(env.obs_buf.shape, (1, 84))
+        self.assertTrue(bool(torch.isfinite(env.obs_buf).all().item()))
+        # Under-bar pass must NOT clear when adaptive_height is disabled
+        env.robot.pos[0] = torch.tensor([4.90, 0.0, 0.14])
+        _set_feet(env, [(4.95, 0.12, 0.02), (4.95, -0.12, 0.02), (4.85, 0.12, 0.02), (4.85, -0.12, 0.02)])
+        env.step(torch.zeros((1, 12)))
+        env.robot.pos[0] = torch.tensor([5.25, 0.0, 0.14])
+        _set_feet(env, [(5.30, 0.12, 0.02), (5.30, -0.12, 0.02), (5.20, 0.12, 0.02), (5.20, -0.12, 0.02)])
+        env.step(torch.zeros((1, 12)))
+        self.assertFalse(bool(env.hurdle_geometric_pass[0, 0].item()))
+
+    def test_49_obs_88_shape_84_invariance_and_bar_band_encoding(self) -> None:
+        """88-dim obs matches 0..83 identically and encodes Red(-1), Yellow(0), Blue(+1) bar heights cleanly."""
+        env84 = _build_hurdle_test_env(hurdle_positions=[5.0, 8.5, 12.0], hurdle_height_m=0.10, num_obs=84)
+        env88 = _build_hurdle_test_env(hurdle_positions=[5.0, 8.5, 12.0], hurdle_height_m=0.10, num_obs=88)
+        env88.adaptive_height_enabled = True
+        env88.hurdle_bar_top_z[0] = torch.tensor([0.10, 0.20, 0.32])
+        env88.hurdle_bar_bottom_z[0] = torch.clamp(env88.hurdle_bar_top_z[0] - 0.03, min=0.0)
+
+        env84._compute_observations()
+        env88._compute_observations()
+        self.assertEqual(env88.obs_buf.shape, (1, 88))
+        self.assertLess(float(torch.max(torch.abs(env88.obs_buf[:, :84] - env84.obs_buf)).item()), 1e-6)
+
+        # Target H1 (0.10m -> Red=-1.0), Next H2 (0.20m -> norm=0.0)
+        self.assertAlmostEqual(float(env88.obs_buf[0, 84].item()), (0.10 - 0.20) / 0.15, places=4)
+        self.assertAlmostEqual(float(env88.obs_buf[0, 85].item()), (0.07 - 0.17) / 0.15, places=4)
+        self.assertAlmostEqual(float(env88.obs_buf[0, 86].item()), 0.0, places=4)
+        self.assertEqual(float(env88.obs_buf[0, 87].item()), -1.0)
+
+        # Advance to H2 (0.20m -> Yellow=0.0), Next H3 (0.32m -> norm=0.8)
+        env88.hurdle_cleared[0, 0] = True
+        env88._compute_observations()
+        self.assertEqual(float(env88.obs_buf[0, 87].item()), 0.0)
+        self.assertAlmostEqual(float(env88.obs_buf[0, 86].item()), (0.32 - 0.20) / 0.15, places=4)
+
+        # Advance to H3 (0.32m -> Blue=+1.0), No next hurdle -> col 86 == 0.0
+        env88.hurdle_cleared[0, 1] = True
+        env88._compute_observations()
+        self.assertEqual(float(env88.obs_buf[0, 87].item()), 1.0)
+        self.assertEqual(float(env88.obs_buf[0, 86].item()), 0.0)
+
+    def test_50_stage3a_over_under_clear_and_limbo_speed_bonus(self) -> None:
+        """Under-bar limbo clears cleanly with unscaled limbo_speed_bonus (0 on contact), and high bar suppresses jump shaping."""
+        from envs.reward_functions import EVENT_REWARD_NAMES
+
+        self.assertIn("limbo_speed_bonus", EVENT_REWARD_NAMES)
+        env = _build_hurdle_test_env(hurdle_positions=[5.0], hurdle_height_m=0.32, num_obs=88)
+        env.adaptive_height_enabled = True
+        env.term_base_height = 0.11
+        env.landing_min_height_m = 0.13
+        env.reward_weights["limbo_speed_bonus"] = 3.0
+        env.hurdle_bar_top_z[0, 0] = 0.32
+        env.hurdle_bar_bottom_z[0, 0] = 0.29
+
+        # Crouch under high bar (base_z=0.18 < bar_bottom=0.29) at vx=1.4 m/s -> no contact, under_clear!
+        env.robot.pos[0] = torch.tensor([4.70, 0.0, 0.18])
+        env.robot.vel[0] = torch.tensor([1.4, 0.0, 0.0])
+        _set_feet(env, [(4.80, 0.12, 0.02), (4.80, -0.12, 0.02), (4.60, 0.12, 0.02), (4.60, -0.12, 0.02)])
+        env.step(torch.zeros((1, 12)))
+
+        env.robot.pos[0] = torch.tensor([5.25, 0.0, 0.18])
+        env.robot.vel[0] = torch.tensor([1.4, 0.0, 0.0])
+        _set_feet(env, [(5.35, 0.12, 0.02), (5.35, -0.12, 0.02), (5.15, 0.12, 0.02), (5.15, -0.12, 0.02)])
+        env.step(torch.zeros((1, 12)))
+        self.assertFalse(bool(env.hurdle_contacted[0, 0].item()))
+        self.assertTrue(bool(env.hurdle_geometric_pass[0, 0].item()))
+
+        # Hold stable for 15 steps -> under_cleared=True and limbo_speed_bonus == 3.0 * (1.4 / 1.4) = 3.0 (unscaled by dt!)
+        limbo_rew_total = 0.0
+        for step_i in range(15):
+            env.robot.pos[0] = torch.tensor([5.30 + 0.02 * step_i, 0.0, 0.18])
+            env.robot.vel[0] = torch.tensor([1.4, 0.0, 0.0])
+            env.step(torch.zeros((1, 12)))
+            _, terms = compute_rewards(env, env.reward_weights)
+            limbo_rew_total += float(terms["limbo_speed_bonus"].item())
+
+        self.assertTrue(bool(env.hurdle_cleared[0, 0].item()))
+        self.assertTrue(bool(env.hurdle_under_cleared[0, 0].item()))
+        self.assertFalse(bool(env.hurdle_over_cleared[0, 0].item()))
+        self.assertAlmostEqual(limbo_rew_total, 3.0, places=4)
+
+        # Contact case: robot hits bar at z=0.30 -> contacted=True, limbo_speed_bonus=0.0
+        env2 = _build_hurdle_test_env(hurdle_positions=[5.0], hurdle_height_m=0.32, num_obs=88)
+        env2.adaptive_height_enabled = True
+        env2.reward_weights["limbo_speed_bonus"] = 3.0
+        env2.hurdle_bar_top_z[0, 0] = 0.32
+        env2.hurdle_bar_bottom_z[0, 0] = 0.29
+        env2.robot.pos[0] = torch.tensor([5.00, 0.0, 0.30])
+        env2.step(torch.zeros((1, 12)))
+        self.assertTrue(bool(env2.hurdle_contacted[0, 0].item()))
+        self.assertEqual(float(env2.newly_limbo_speed_bonus[0].item()), 0.0)
+
+    def test_51_obs_84_to_88_transfer_equivalence_and_stage3a_yaml(self) -> None:
+        """84->88 transfer preserves actor/critic/std (<=1e-6) with Adam reset and Stage 3A YAML matches spec."""
+        import tempfile
+        import yaml
+        from scripts.train import load_checkpoint_with_obs_expansion
+
+        class _ToyAC88(nn.Module):
+            def __init__(self, obs_dim: int):
+                super().__init__()
+                self.actor = nn.Sequential(nn.Linear(obs_dim, 32), nn.ELU(), nn.Linear(32, 12))
+                self.critic = nn.Sequential(nn.Linear(obs_dim, 32), nn.ELU(), nn.Linear(32, 1))
+                self.std = nn.Parameter(torch.full((12,), 0.25))
+
+            def act_inference(self, obs: torch.Tensor) -> torch.Tensor:
+                return self.actor(obs)
+
+            def evaluate(self, obs: torch.Tensor) -> torch.Tensor:
+                return self.critic(obs)
+
+        class _ToyAlg88:
+            def __init__(self, ac):
+                self.actor_critic = ac
+                self.optimizer = torch.optim.Adam(ac.parameters(), lr=1e-5)
+
+        class _ToyRunner88:
+            def __init__(self, ac):
+                self.alg = _ToyAlg88(ac)
+                self.current_learning_iteration = 0
+
+        torch.manual_seed(30088)
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            ckpt_path = os.path.join(tmp, "model_3409.pt")
+            ac84 = _ToyAC88(84)
+            torch.save({"model_state_dict": ac84.state_dict(), "iter": 3409}, ckpt_path)
+
+            r88 = _ToyRunner88(_ToyAC88(88))
+            expanded, report = load_checkpoint_with_obs_expansion(
+                r88, ckpt_path, device="cpu", reset_optimizer=True, output_dir=tmp
+            )
+            self.assertTrue(expanded)
+            assert report is not None
+            self.assertTrue(report["actor_equivalent_1e_6"])
+            self.assertTrue(report["critic_equivalent_1e_6"])
+            self.assertTrue(report["std_equivalent_1e_7"])
+            self.assertEqual(report["optimizer_state_count"], 0)
+            self.assertTrue(os.path.isfile(os.path.join(tmp, "stage3a_transfer_equivalence.json")))
+
+        with open(os.path.join(REPO_ROOT, "configs/stage3a_adaptive_hurdle_limbo.yaml"), encoding="utf-8") as f:
+            s3 = yaml.safe_load(f)
+        self.assertEqual(s3["observations"]["num_obs"], 88)
+        self.assertEqual(s3["env"]["adaptive_height"]["enabled"], True)
+        self.assertEqual(s3["env"]["adaptive_height"]["min_base_height_m"], 0.11)
+        self.assertEqual(s3["reward_weights"]["limbo_speed_bonus"], 3.0)
+        self.assertEqual(s3["train"]["expected_parent_sha256"], "6c1428adc5e61897df4ac2de5a88a000259736d1b2936d4e498c9e31a69ceea0")
 
 
 if __name__ == "__main__":
