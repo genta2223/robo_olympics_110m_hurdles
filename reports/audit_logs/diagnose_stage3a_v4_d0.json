@@ -1,0 +1,1205 @@
+{
+  "mode": "v4_d0",
+  "run_id": "stage3a_v4_l2_limbo_042_20261221_151028",
+  "seed": 33000,
+  "num_episodes": 100,
+  "post_height_m": 0.6,
+  "contact_backend": "multi_proxy_geometry_v3",
+  "solver_contact_verified": false,
+  "models": {
+    "teacher_3450": {
+      "checkpoint": "model_3450.pt",
+      "checkpoint_sha256": "3bcf33e765829f9a6dc6668616656b5b35748e8204309a1c5dc70efd968f959b",
+      "policy_mode": "residual_v3_teacher",
+      "single_hurdle_sweep": [
+        {
+          "heights_m": [
+            0.1
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.99,
+          "clean_rate": 1.0,
+          "over_rate": 1.0,
+          "under_rate": 0.0,
+          "under_v31_rate": 0.0,
+          "under_v4_local_rate": 0.0,
+          "physical_bar_contact_rate": 0.0,
+          "physical_post_contact_rate": 0.0,
+          "first_contact_link_counts": {
+            "head_proxy": 0,
+            "back_or_torso_proxy": 0,
+            "thigh_or_calf_proxy": 0,
+            "foot_proxy": 0,
+            "post_proxy": 0
+          },
+          "missed_crossing_causes": {
+            "total_missed_crossing": 0,
+            "no_base_cross": 0,
+            "global_envelope_violation": 0,
+            "local_envelope_violation": 0,
+            "feet_not_exited": 0
+          },
+          "exclusive_terminal_counts": {
+            "goal": 99,
+            "physical_fall": 1,
+            "bar_contact": 0,
+            "post_contact": 0,
+            "bypass": 0,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 0,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.99,
+            "physical_fall": 0.01,
+            "bar_contact": 0.0,
+            "post_contact": 0.0,
+            "bypass": 0.0,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.0,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          },
+          "median_successful_under_speed_retention": null,
+          "mean_successful_under_cross_vx": null,
+          "successful_under_speed_sample_count": 0,
+          "mean_min_body_envelope_margin_m": -0.458,
+          "valid_margin_sample_count": 100
+        },
+        {
+          "heights_m": [
+            0.36
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.0,
+          "clean_rate": 0.0,
+          "over_rate": 0.0,
+          "under_rate": 0.0,
+          "under_v31_rate": 0.0,
+          "under_v4_local_rate": 0.0,
+          "physical_bar_contact_rate": 0.96,
+          "physical_post_contact_rate": 0.0,
+          "first_contact_link_counts": {
+            "head_proxy": 69,
+            "back_or_torso_proxy": 24,
+            "thigh_or_calf_proxy": 0,
+            "foot_proxy": 3,
+            "post_proxy": 0
+          },
+          "missed_crossing_causes": {
+            "total_missed_crossing": 0,
+            "no_base_cross": 0,
+            "global_envelope_violation": 0,
+            "local_envelope_violation": 0,
+            "feet_not_exited": 0
+          },
+          "exclusive_terminal_counts": {
+            "goal": 0,
+            "physical_fall": 4,
+            "bar_contact": 96,
+            "post_contact": 0,
+            "bypass": 0,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 0,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.0,
+            "physical_fall": 0.04,
+            "bar_contact": 0.96,
+            "post_contact": 0.0,
+            "bypass": 0.0,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.0,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          },
+          "median_successful_under_speed_retention": null,
+          "mean_successful_under_cross_vx": null,
+          "successful_under_speed_sample_count": 0,
+          "mean_min_body_envelope_margin_m": -0.0727,
+          "valid_margin_sample_count": 45
+        },
+        {
+          "heights_m": [
+            0.38
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.0,
+          "clean_rate": 0.0,
+          "over_rate": 0.0,
+          "under_rate": 0.0,
+          "under_v31_rate": 0.0,
+          "under_v4_local_rate": 0.0,
+          "physical_bar_contact_rate": 0.93,
+          "physical_post_contact_rate": 0.0,
+          "first_contact_link_counts": {
+            "head_proxy": 61,
+            "back_or_torso_proxy": 32,
+            "thigh_or_calf_proxy": 0,
+            "foot_proxy": 0,
+            "post_proxy": 0
+          },
+          "missed_crossing_causes": {
+            "total_missed_crossing": 0,
+            "no_base_cross": 0,
+            "global_envelope_violation": 0,
+            "local_envelope_violation": 0,
+            "feet_not_exited": 0
+          },
+          "exclusive_terminal_counts": {
+            "goal": 0,
+            "physical_fall": 6,
+            "bar_contact": 93,
+            "post_contact": 0,
+            "bypass": 0,
+            "stall": 1,
+            "timeout": 0,
+            "missed_crossing": 0,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.0,
+            "physical_fall": 0.06,
+            "bar_contact": 0.93,
+            "post_contact": 0.0,
+            "bypass": 0.0,
+            "stall": 0.01,
+            "timeout": 0.0,
+            "missed_crossing": 0.0,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          },
+          "median_successful_under_speed_retention": null,
+          "mean_successful_under_cross_vx": null,
+          "successful_under_speed_sample_count": 0,
+          "mean_min_body_envelope_margin_m": -0.059,
+          "valid_margin_sample_count": 48
+        },
+        {
+          "heights_m": [
+            0.4
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.0,
+          "clean_rate": 0.0,
+          "over_rate": 0.0,
+          "under_rate": 0.0,
+          "under_v31_rate": 0.0,
+          "under_v4_local_rate": 0.0,
+          "physical_bar_contact_rate": 0.97,
+          "physical_post_contact_rate": 0.0,
+          "first_contact_link_counts": {
+            "head_proxy": 62,
+            "back_or_torso_proxy": 35,
+            "thigh_or_calf_proxy": 0,
+            "foot_proxy": 0,
+            "post_proxy": 0
+          },
+          "missed_crossing_causes": {
+            "total_missed_crossing": 0,
+            "no_base_cross": 0,
+            "global_envelope_violation": 0,
+            "local_envelope_violation": 0,
+            "feet_not_exited": 0
+          },
+          "exclusive_terminal_counts": {
+            "goal": 0,
+            "physical_fall": 3,
+            "bar_contact": 97,
+            "post_contact": 0,
+            "bypass": 0,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 0,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.0,
+            "physical_fall": 0.03,
+            "bar_contact": 0.97,
+            "post_contact": 0.0,
+            "bypass": 0.0,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.0,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          },
+          "median_successful_under_speed_retention": null,
+          "mean_successful_under_cross_vx": null,
+          "successful_under_speed_sample_count": 0,
+          "mean_min_body_envelope_margin_m": -0.0563,
+          "valid_margin_sample_count": 50
+        },
+        {
+          "heights_m": [
+            0.42
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.0,
+          "clean_rate": 0.0,
+          "over_rate": 0.0,
+          "under_rate": 0.0,
+          "under_v31_rate": 0.0,
+          "under_v4_local_rate": 0.0,
+          "physical_bar_contact_rate": 0.96,
+          "physical_post_contact_rate": 0.0,
+          "first_contact_link_counts": {
+            "head_proxy": 55,
+            "back_or_torso_proxy": 41,
+            "thigh_or_calf_proxy": 0,
+            "foot_proxy": 0,
+            "post_proxy": 0
+          },
+          "missed_crossing_causes": {
+            "total_missed_crossing": 0,
+            "no_base_cross": 0,
+            "global_envelope_violation": 0,
+            "local_envelope_violation": 0,
+            "feet_not_exited": 0
+          },
+          "exclusive_terminal_counts": {
+            "goal": 0,
+            "physical_fall": 4,
+            "bar_contact": 96,
+            "post_contact": 0,
+            "bypass": 0,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 0,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.0,
+            "physical_fall": 0.04,
+            "bar_contact": 0.96,
+            "post_contact": 0.0,
+            "bypass": 0.0,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.0,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          },
+          "median_successful_under_speed_retention": null,
+          "mean_successful_under_cross_vx": null,
+          "successful_under_speed_sample_count": 0,
+          "mean_min_body_envelope_margin_m": -0.0469,
+          "valid_margin_sample_count": 62
+        },
+        {
+          "heights_m": [
+            0.44
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.0,
+          "clean_rate": 0.0,
+          "over_rate": 0.0,
+          "under_rate": 0.0,
+          "under_v31_rate": 0.0,
+          "under_v4_local_rate": 0.0,
+          "physical_bar_contact_rate": 0.95,
+          "physical_post_contact_rate": 0.0,
+          "first_contact_link_counts": {
+            "head_proxy": 58,
+            "back_or_torso_proxy": 37,
+            "thigh_or_calf_proxy": 0,
+            "foot_proxy": 0,
+            "post_proxy": 0
+          },
+          "missed_crossing_causes": {
+            "total_missed_crossing": 2,
+            "no_base_cross": 0,
+            "global_envelope_violation": 2,
+            "local_envelope_violation": 2,
+            "feet_not_exited": 0
+          },
+          "exclusive_terminal_counts": {
+            "goal": 0,
+            "physical_fall": 3,
+            "bar_contact": 95,
+            "post_contact": 0,
+            "bypass": 0,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 2,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.0,
+            "physical_fall": 0.03,
+            "bar_contact": 0.95,
+            "post_contact": 0.0,
+            "bypass": 0.0,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.02,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          },
+          "median_successful_under_speed_retention": null,
+          "mean_successful_under_cross_vx": null,
+          "successful_under_speed_sample_count": 0,
+          "mean_min_body_envelope_margin_m": -0.037,
+          "valid_margin_sample_count": 52
+        },
+        {
+          "heights_m": [
+            0.46
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.0,
+          "clean_rate": 0.0,
+          "over_rate": 0.0,
+          "under_rate": 0.0,
+          "under_v31_rate": 0.0,
+          "under_v4_local_rate": 0.0,
+          "physical_bar_contact_rate": 0.83,
+          "physical_post_contact_rate": 0.0,
+          "first_contact_link_counts": {
+            "head_proxy": 54,
+            "back_or_torso_proxy": 29,
+            "thigh_or_calf_proxy": 0,
+            "foot_proxy": 0,
+            "post_proxy": 0
+          },
+          "missed_crossing_causes": {
+            "total_missed_crossing": 11,
+            "no_base_cross": 0,
+            "global_envelope_violation": 10,
+            "local_envelope_violation": 11,
+            "feet_not_exited": 0
+          },
+          "exclusive_terminal_counts": {
+            "goal": 0,
+            "physical_fall": 6,
+            "bar_contact": 83,
+            "post_contact": 0,
+            "bypass": 0,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 11,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.0,
+            "physical_fall": 0.06,
+            "bar_contact": 0.83,
+            "post_contact": 0.0,
+            "bypass": 0.0,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.11,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          },
+          "median_successful_under_speed_retention": null,
+          "mean_successful_under_cross_vx": null,
+          "successful_under_speed_sample_count": 0,
+          "mean_min_body_envelope_margin_m": -0.0304,
+          "valid_margin_sample_count": 51
+        },
+        {
+          "heights_m": [
+            0.48
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.0,
+          "clean_rate": 0.0,
+          "over_rate": 0.0,
+          "under_rate": 0.0,
+          "under_v31_rate": 0.0,
+          "under_v4_local_rate": 0.0,
+          "physical_bar_contact_rate": 0.69,
+          "physical_post_contact_rate": 0.0,
+          "first_contact_link_counts": {
+            "head_proxy": 60,
+            "back_or_torso_proxy": 9,
+            "thigh_or_calf_proxy": 0,
+            "foot_proxy": 0,
+            "post_proxy": 0
+          },
+          "missed_crossing_causes": {
+            "total_missed_crossing": 21,
+            "no_base_cross": 0,
+            "global_envelope_violation": 14,
+            "local_envelope_violation": 21,
+            "feet_not_exited": 0
+          },
+          "exclusive_terminal_counts": {
+            "goal": 0,
+            "physical_fall": 10,
+            "bar_contact": 69,
+            "post_contact": 0,
+            "bypass": 0,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 21,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.0,
+            "physical_fall": 0.1,
+            "bar_contact": 0.69,
+            "post_contact": 0.0,
+            "bypass": 0.0,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.21,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          },
+          "median_successful_under_speed_retention": null,
+          "mean_successful_under_cross_vx": null,
+          "successful_under_speed_sample_count": 0,
+          "mean_min_body_envelope_margin_m": -0.0139,
+          "valid_margin_sample_count": 43
+        },
+        {
+          "heights_m": [
+            0.5
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.0,
+          "clean_rate": 0.0,
+          "over_rate": 0.0,
+          "under_rate": 0.0,
+          "under_v31_rate": 0.0,
+          "under_v4_local_rate": 0.0,
+          "physical_bar_contact_rate": 0.79,
+          "physical_post_contact_rate": 0.0,
+          "first_contact_link_counts": {
+            "head_proxy": 79,
+            "back_or_torso_proxy": 0,
+            "thigh_or_calf_proxy": 0,
+            "foot_proxy": 0,
+            "post_proxy": 0
+          },
+          "missed_crossing_causes": {
+            "total_missed_crossing": 17,
+            "no_base_cross": 0,
+            "global_envelope_violation": 3,
+            "local_envelope_violation": 17,
+            "feet_not_exited": 0
+          },
+          "exclusive_terminal_counts": {
+            "goal": 0,
+            "physical_fall": 4,
+            "bar_contact": 79,
+            "post_contact": 0,
+            "bypass": 0,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 17,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.0,
+            "physical_fall": 0.04,
+            "bar_contact": 0.79,
+            "post_contact": 0.0,
+            "bypass": 0.0,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.17,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          },
+          "median_successful_under_speed_retention": null,
+          "mean_successful_under_cross_vx": null,
+          "successful_under_speed_sample_count": 0,
+          "mean_min_body_envelope_margin_m": -0.0001,
+          "valid_margin_sample_count": 32
+        },
+        {
+          "heights_m": [
+            0.55
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.87,
+          "clean_rate": 0.87,
+          "over_rate": 0.0,
+          "under_rate": 0.87,
+          "under_v31_rate": 0.58,
+          "under_v4_local_rate": 0.87,
+          "physical_bar_contact_rate": 0.12,
+          "physical_post_contact_rate": 0.0,
+          "first_contact_link_counts": {
+            "head_proxy": 11,
+            "back_or_torso_proxy": 1,
+            "thigh_or_calf_proxy": 0,
+            "foot_proxy": 0,
+            "post_proxy": 0
+          },
+          "missed_crossing_causes": {
+            "total_missed_crossing": 0,
+            "no_base_cross": 0,
+            "global_envelope_violation": 0,
+            "local_envelope_violation": 0,
+            "feet_not_exited": 0
+          },
+          "exclusive_terminal_counts": {
+            "goal": 87,
+            "physical_fall": 1,
+            "bar_contact": 12,
+            "post_contact": 0,
+            "bypass": 0,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 0,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.87,
+            "physical_fall": 0.01,
+            "bar_contact": 0.12,
+            "post_contact": 0.0,
+            "bypass": 0.0,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.0,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          },
+          "median_successful_under_speed_retention": 0.9914,
+          "mean_successful_under_cross_vx": 1.4493,
+          "successful_under_speed_sample_count": 87,
+          "mean_min_body_envelope_margin_m": -0.0007,
+          "valid_margin_sample_count": 94
+        }
+      ]
+    },
+    "stage1_flat_498": {
+      "checkpoint": "model_498.pt",
+      "checkpoint_sha256": "b3e72d85ece735970dff7d86a0df036d4e2bfb3deac5ec9ed3db2bb509e910da",
+      "policy_mode": "flat_expert_53",
+      "single_hurdle_sweep": [
+        {
+          "heights_m": [
+            0.1
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.01,
+          "clean_rate": 0.01,
+          "over_rate": 0.01,
+          "under_rate": 0.0,
+          "under_v31_rate": 0.0,
+          "under_v4_local_rate": 0.0,
+          "physical_bar_contact_rate": 0.96,
+          "physical_post_contact_rate": 0.01,
+          "first_contact_link_counts": {
+            "head_proxy": 0,
+            "back_or_torso_proxy": 0,
+            "thigh_or_calf_proxy": 5,
+            "foot_proxy": 91,
+            "post_proxy": 1
+          },
+          "missed_crossing_causes": {
+            "total_missed_crossing": 0,
+            "no_base_cross": 0,
+            "global_envelope_violation": 0,
+            "local_envelope_violation": 0,
+            "feet_not_exited": 0
+          },
+          "exclusive_terminal_counts": {
+            "goal": 1,
+            "physical_fall": 2,
+            "bar_contact": 96,
+            "post_contact": 1,
+            "bypass": 0,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 0,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.01,
+            "physical_fall": 0.02,
+            "bar_contact": 0.96,
+            "post_contact": 0.01,
+            "bypass": 0.0,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.0,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          },
+          "median_successful_under_speed_retention": null,
+          "mean_successful_under_cross_vx": null,
+          "successful_under_speed_sample_count": 0,
+          "mean_min_body_envelope_margin_m": -0.3646,
+          "valid_margin_sample_count": 89
+        },
+        {
+          "heights_m": [
+            0.36
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.0,
+          "clean_rate": 0.0,
+          "over_rate": 0.0,
+          "under_rate": 0.0,
+          "under_v31_rate": 0.0,
+          "under_v4_local_rate": 0.0,
+          "physical_bar_contact_rate": 0.99,
+          "physical_post_contact_rate": 0.01,
+          "first_contact_link_counts": {
+            "head_proxy": 79,
+            "back_or_torso_proxy": 16,
+            "thigh_or_calf_proxy": 0,
+            "foot_proxy": 4,
+            "post_proxy": 1
+          },
+          "missed_crossing_causes": {
+            "total_missed_crossing": 0,
+            "no_base_cross": 0,
+            "global_envelope_violation": 0,
+            "local_envelope_violation": 0,
+            "feet_not_exited": 0
+          },
+          "exclusive_terminal_counts": {
+            "goal": 0,
+            "physical_fall": 0,
+            "bar_contact": 99,
+            "post_contact": 1,
+            "bypass": 0,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 0,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.0,
+            "physical_fall": 0.0,
+            "bar_contact": 0.99,
+            "post_contact": 0.01,
+            "bypass": 0.0,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.0,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          },
+          "median_successful_under_speed_retention": null,
+          "mean_successful_under_cross_vx": null,
+          "successful_under_speed_sample_count": 0,
+          "mean_min_body_envelope_margin_m": -0.0713,
+          "valid_margin_sample_count": 39
+        },
+        {
+          "heights_m": [
+            0.38
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.0,
+          "clean_rate": 0.0,
+          "over_rate": 0.0,
+          "under_rate": 0.0,
+          "under_v31_rate": 0.0,
+          "under_v4_local_rate": 0.0,
+          "physical_bar_contact_rate": 0.99,
+          "physical_post_contact_rate": 0.01,
+          "first_contact_link_counts": {
+            "head_proxy": 70,
+            "back_or_torso_proxy": 25,
+            "thigh_or_calf_proxy": 0,
+            "foot_proxy": 4,
+            "post_proxy": 1
+          },
+          "missed_crossing_causes": {
+            "total_missed_crossing": 0,
+            "no_base_cross": 0,
+            "global_envelope_violation": 0,
+            "local_envelope_violation": 0,
+            "feet_not_exited": 0
+          },
+          "exclusive_terminal_counts": {
+            "goal": 0,
+            "physical_fall": 0,
+            "bar_contact": 99,
+            "post_contact": 1,
+            "bypass": 0,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 0,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.0,
+            "physical_fall": 0.0,
+            "bar_contact": 0.99,
+            "post_contact": 0.01,
+            "bypass": 0.0,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.0,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          },
+          "median_successful_under_speed_retention": null,
+          "mean_successful_under_cross_vx": null,
+          "successful_under_speed_sample_count": 0,
+          "mean_min_body_envelope_margin_m": -0.0562,
+          "valid_margin_sample_count": 48
+        },
+        {
+          "heights_m": [
+            0.4
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.0,
+          "clean_rate": 0.0,
+          "over_rate": 0.0,
+          "under_rate": 0.0,
+          "under_v31_rate": 0.0,
+          "under_v4_local_rate": 0.0,
+          "physical_bar_contact_rate": 0.98,
+          "physical_post_contact_rate": 0.01,
+          "first_contact_link_counts": {
+            "head_proxy": 64,
+            "back_or_torso_proxy": 34,
+            "thigh_or_calf_proxy": 0,
+            "foot_proxy": 0,
+            "post_proxy": 1
+          },
+          "missed_crossing_causes": {
+            "total_missed_crossing": 0,
+            "no_base_cross": 0,
+            "global_envelope_violation": 0,
+            "local_envelope_violation": 0,
+            "feet_not_exited": 0
+          },
+          "exclusive_terminal_counts": {
+            "goal": 0,
+            "physical_fall": 0,
+            "bar_contact": 98,
+            "post_contact": 1,
+            "bypass": 1,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 0,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.0,
+            "physical_fall": 0.0,
+            "bar_contact": 0.98,
+            "post_contact": 0.01,
+            "bypass": 0.01,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.0,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          },
+          "median_successful_under_speed_retention": null,
+          "mean_successful_under_cross_vx": null,
+          "successful_under_speed_sample_count": 0,
+          "mean_min_body_envelope_margin_m": -0.0438,
+          "valid_margin_sample_count": 57
+        },
+        {
+          "heights_m": [
+            0.42
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.0,
+          "clean_rate": 0.0,
+          "over_rate": 0.0,
+          "under_rate": 0.0,
+          "under_v31_rate": 0.0,
+          "under_v4_local_rate": 0.0,
+          "physical_bar_contact_rate": 1.0,
+          "physical_post_contact_rate": 0.0,
+          "first_contact_link_counts": {
+            "head_proxy": 62,
+            "back_or_torso_proxy": 38,
+            "thigh_or_calf_proxy": 0,
+            "foot_proxy": 0,
+            "post_proxy": 0
+          },
+          "missed_crossing_causes": {
+            "total_missed_crossing": 0,
+            "no_base_cross": 0,
+            "global_envelope_violation": 0,
+            "local_envelope_violation": 0,
+            "feet_not_exited": 0
+          },
+          "exclusive_terminal_counts": {
+            "goal": 0,
+            "physical_fall": 0,
+            "bar_contact": 100,
+            "post_contact": 0,
+            "bypass": 0,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 0,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.0,
+            "physical_fall": 0.0,
+            "bar_contact": 1.0,
+            "post_contact": 0.0,
+            "bypass": 0.0,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.0,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          },
+          "median_successful_under_speed_retention": null,
+          "mean_successful_under_cross_vx": null,
+          "successful_under_speed_sample_count": 0,
+          "mean_min_body_envelope_margin_m": -0.0335,
+          "valid_margin_sample_count": 64
+        },
+        {
+          "heights_m": [
+            0.44
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.02,
+          "clean_rate": 0.02,
+          "over_rate": 0.0,
+          "under_rate": 0.02,
+          "under_v31_rate": 0.01,
+          "under_v4_local_rate": 0.02,
+          "physical_bar_contact_rate": 0.97,
+          "physical_post_contact_rate": 0.01,
+          "first_contact_link_counts": {
+            "head_proxy": 39,
+            "back_or_torso_proxy": 58,
+            "thigh_or_calf_proxy": 0,
+            "foot_proxy": 0,
+            "post_proxy": 1
+          },
+          "missed_crossing_causes": {
+            "total_missed_crossing": 0,
+            "no_base_cross": 0,
+            "global_envelope_violation": 0,
+            "local_envelope_violation": 0,
+            "feet_not_exited": 0
+          },
+          "exclusive_terminal_counts": {
+            "goal": 2,
+            "physical_fall": 0,
+            "bar_contact": 97,
+            "post_contact": 1,
+            "bypass": 0,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 0,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.02,
+            "physical_fall": 0.0,
+            "bar_contact": 0.97,
+            "post_contact": 0.01,
+            "bypass": 0.0,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.0,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          },
+          "median_successful_under_speed_retention": 0.9404,
+          "mean_successful_under_cross_vx": 1.6802,
+          "successful_under_speed_sample_count": 2,
+          "mean_min_body_envelope_margin_m": -0.0209,
+          "valid_margin_sample_count": 79
+        },
+        {
+          "heights_m": [
+            0.46
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.25,
+          "clean_rate": 0.25,
+          "over_rate": 0.0,
+          "under_rate": 0.25,
+          "under_v31_rate": 0.17,
+          "under_v4_local_rate": 0.25,
+          "physical_bar_contact_rate": 0.73,
+          "physical_post_contact_rate": 0.01,
+          "first_contact_link_counts": {
+            "head_proxy": 32,
+            "back_or_torso_proxy": 41,
+            "thigh_or_calf_proxy": 0,
+            "foot_proxy": 0,
+            "post_proxy": 1
+          },
+          "missed_crossing_causes": {
+            "total_missed_crossing": 0,
+            "no_base_cross": 0,
+            "global_envelope_violation": 0,
+            "local_envelope_violation": 0,
+            "feet_not_exited": 0
+          },
+          "exclusive_terminal_counts": {
+            "goal": 25,
+            "physical_fall": 0,
+            "bar_contact": 73,
+            "post_contact": 1,
+            "bypass": 1,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 0,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.25,
+            "physical_fall": 0.0,
+            "bar_contact": 0.73,
+            "post_contact": 0.01,
+            "bypass": 0.01,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.0,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          },
+          "median_successful_under_speed_retention": 1.0118,
+          "mean_successful_under_cross_vx": 1.7607,
+          "successful_under_speed_sample_count": 25,
+          "mean_min_body_envelope_margin_m": -0.0082,
+          "valid_margin_sample_count": 84
+        },
+        {
+          "heights_m": [
+            0.48
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.72,
+          "clean_rate": 0.72,
+          "over_rate": 0.0,
+          "under_rate": 0.72,
+          "under_v31_rate": 0.58,
+          "under_v4_local_rate": 0.72,
+          "physical_bar_contact_rate": 0.27,
+          "physical_post_contact_rate": 0.0,
+          "first_contact_link_counts": {
+            "head_proxy": 9,
+            "back_or_torso_proxy": 18,
+            "thigh_or_calf_proxy": 0,
+            "foot_proxy": 0,
+            "post_proxy": 0
+          },
+          "missed_crossing_causes": {
+            "total_missed_crossing": 0,
+            "no_base_cross": 0,
+            "global_envelope_violation": 0,
+            "local_envelope_violation": 0,
+            "feet_not_exited": 0
+          },
+          "exclusive_terminal_counts": {
+            "goal": 72,
+            "physical_fall": 0,
+            "bar_contact": 27,
+            "post_contact": 0,
+            "bypass": 1,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 0,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.72,
+            "physical_fall": 0.0,
+            "bar_contact": 0.27,
+            "post_contact": 0.0,
+            "bypass": 0.01,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.0,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          },
+          "median_successful_under_speed_retention": 0.9845,
+          "mean_successful_under_cross_vx": 1.7273,
+          "successful_under_speed_sample_count": 72,
+          "mean_min_body_envelope_margin_m": 0.0062,
+          "valid_margin_sample_count": 94
+        },
+        {
+          "heights_m": [
+            0.5
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.93,
+          "clean_rate": 0.93,
+          "over_rate": 0.0,
+          "under_rate": 0.93,
+          "under_v31_rate": 0.88,
+          "under_v4_local_rate": 0.93,
+          "physical_bar_contact_rate": 0.06,
+          "physical_post_contact_rate": 0.0,
+          "first_contact_link_counts": {
+            "head_proxy": 5,
+            "back_or_torso_proxy": 1,
+            "thigh_or_calf_proxy": 0,
+            "foot_proxy": 0,
+            "post_proxy": 0
+          },
+          "missed_crossing_causes": {
+            "total_missed_crossing": 0,
+            "no_base_cross": 0,
+            "global_envelope_violation": 0,
+            "local_envelope_violation": 0,
+            "feet_not_exited": 0
+          },
+          "exclusive_terminal_counts": {
+            "goal": 93,
+            "physical_fall": 0,
+            "bar_contact": 6,
+            "post_contact": 0,
+            "bypass": 1,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 0,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.93,
+            "physical_fall": 0.0,
+            "bar_contact": 0.06,
+            "post_contact": 0.0,
+            "bypass": 0.01,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.0,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          },
+          "median_successful_under_speed_retention": 0.9894,
+          "mean_successful_under_cross_vx": 1.7305,
+          "successful_under_speed_sample_count": 93,
+          "mean_min_body_envelope_margin_m": 0.0232,
+          "valid_margin_sample_count": 99
+        },
+        {
+          "heights_m": [
+            0.55
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.99,
+          "clean_rate": 0.99,
+          "over_rate": 0.0,
+          "under_rate": 0.99,
+          "under_v31_rate": 0.97,
+          "under_v4_local_rate": 0.99,
+          "physical_bar_contact_rate": 0.0,
+          "physical_post_contact_rate": 0.0,
+          "first_contact_link_counts": {
+            "head_proxy": 0,
+            "back_or_torso_proxy": 0,
+            "thigh_or_calf_proxy": 0,
+            "foot_proxy": 0,
+            "post_proxy": 0
+          },
+          "missed_crossing_causes": {
+            "total_missed_crossing": 0,
+            "no_base_cross": 0,
+            "global_envelope_violation": 0,
+            "local_envelope_violation": 0,
+            "feet_not_exited": 0
+          },
+          "exclusive_terminal_counts": {
+            "goal": 99,
+            "physical_fall": 0,
+            "bar_contact": 0,
+            "post_contact": 0,
+            "bypass": 1,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 0,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.99,
+            "physical_fall": 0.0,
+            "bar_contact": 0.0,
+            "post_contact": 0.0,
+            "bypass": 0.01,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.0,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          },
+          "median_successful_under_speed_retention": 1.0007,
+          "mean_successful_under_cross_vx": 1.7504,
+          "successful_under_speed_sample_count": 99,
+          "mean_min_body_envelope_margin_m": 0.0731,
+          "valid_margin_sample_count": 100
+        }
+      ]
+    }
+  }
+}
