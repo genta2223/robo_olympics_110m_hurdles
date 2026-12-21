@@ -1,0 +1,15 @@
+{
+  "jump_checkpoint": "model_3450.pt",
+  "jump_sha256": "3bcf33e765829f9a6dc6668616656b5b35748e8204309a1c5dc70efd968f959b",
+  "limbo_checkpoint": "model_700.pt",
+  "limbo_sha256": "1a62c6fb18f531e788ce0fd7f0a2fc143865413d38990330f6ffce9623832e95",
+  "max_abs_diff_gate0_jump": 0.0,
+  "max_abs_diff_gate1_limbo": 0.0,
+  "gate0_equivalent_1e_6": true,
+  "gate1_equivalent_1e_6": true,
+  "blend_time_s": 0.12,
+  "jump_max_height_m": 0.16,
+  "limbo_min_height_m": 0.36,
+  "commit_dx_m": 1.8,
+  "release_dx_m": -0.6
+}

@@ -1,0 +1,207 @@
+{
+  "run_id": "stage3a_v42_l3q_local_clearance_042_20261221_172529",
+  "stage": "stage3a_v42_l3q_local_clearance_042",
+  "selected_limbo": "L3C_model_700.pt",
+  "selection_status": "FALLBACK_BEST",
+  "recording_status": "complete",
+  "contact_backend": "multi_proxy_geometry_v3",
+  "solver_contact_verified": false,
+  "router_mixed_results": {
+    "red_010_x3": {
+      "heights_m": [
+        0.1,
+        0.1,
+        0.1
+      ],
+      "num_episodes": 100,
+      "goal_rate": 0.82,
+      "clean_rate": 0.9133,
+      "over_rate": 0.9133,
+      "under_v4_local_rate": 0.0,
+      "fast_under_finish_rate": 0.0,
+      "over_under_over_finish_rate": 0.0,
+      "per_hurdle_over_rates": [
+        0.99,
+        0.91,
+        0.84
+      ],
+      "per_hurdle_under_rates": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "per_hurdle_contact_rates": [
+        0.0,
+        0.07,
+        0.07
+      ],
+      "physical_bar_contact_rate": 0.0467,
+      "physical_post_contact_rate": 0.0,
+      "median_successful_under_speed_retention": null,
+      "mean_successful_under_cross_vx": null,
+      "successful_under_speed_sample_count": 0,
+      "exclusive_terminal_counts": {
+        "goal": 82,
+        "physical_fall": 1,
+        "bar_contact": 14,
+        "post_contact": 0,
+        "bypass": 1,
+        "stall": 1,
+        "timeout": 0,
+        "missed_crossing": 1,
+        "invalid_finish": 0,
+        "out_of_lane": 0,
+        "other": 0
+      },
+      "exclusive_terminal_rates": {
+        "goal": 0.82,
+        "physical_fall": 0.01,
+        "bar_contact": 0.14,
+        "post_contact": 0.0,
+        "bypass": 0.01,
+        "stall": 0.01,
+        "timeout": 0.0,
+        "missed_crossing": 0.01,
+        "invalid_finish": 0.0,
+        "out_of_lane": 0.0,
+        "other": 0.0
+      }
+    },
+    "mixed_010_046_010": {
+      "heights_m": [
+        0.1,
+        0.46,
+        0.1
+      ],
+      "num_episodes": 100,
+      "goal_rate": 0.66,
+      "clean_rate": 0.8733,
+      "over_rate": 0.5533,
+      "under_v4_local_rate": 0.32,
+      "fast_under_finish_rate": 0.17,
+      "over_under_over_finish_rate": 0.66,
+      "per_hurdle_over_rates": [
+        1.0,
+        0.0,
+        0.66
+      ],
+      "per_hurdle_under_rates": [
+        0.0,
+        0.96,
+        0.0
+      ],
+      "per_hurdle_contact_rates": [
+        0.0,
+        0.02,
+        0.24
+      ],
+      "physical_bar_contact_rate": 0.07,
+      "physical_post_contact_rate": 0.0167,
+      "median_successful_under_speed_retention": 0.9824,
+      "mean_successful_under_cross_vx": 1.5745,
+      "successful_under_speed_sample_count": 66,
+      "exclusive_terminal_counts": {
+        "goal": 66,
+        "physical_fall": 1,
+        "bar_contact": 21,
+        "post_contact": 5,
+        "bypass": 4,
+        "stall": 0,
+        "timeout": 0,
+        "missed_crossing": 1,
+        "invalid_finish": 0,
+        "out_of_lane": 0,
+        "other": 2
+      },
+      "exclusive_terminal_rates": {
+        "goal": 0.66,
+        "physical_fall": 0.01,
+        "bar_contact": 0.21,
+        "post_contact": 0.05,
+        "bypass": 0.04,
+        "stall": 0.0,
+        "timeout": 0.0,
+        "missed_crossing": 0.01,
+        "invalid_finish": 0.0,
+        "out_of_lane": 0.0,
+        "other": 0.02
+      }
+    },
+    "mixed_010_042_010": {
+      "heights_m": [
+        0.1,
+        0.42,
+        0.1
+      ],
+      "num_episodes": 100,
+      "goal_rate": 0.48,
+      "clean_rate": 0.73,
+      "over_rate": 0.4933,
+      "under_v4_local_rate": 0.2367,
+      "fast_under_finish_rate": 0.1033,
+      "over_under_over_finish_rate": 0.48,
+      "per_hurdle_over_rates": [
+        0.99,
+        0.0,
+        0.49
+      ],
+      "per_hurdle_under_rates": [
+        0.0,
+        0.71,
+        0.0
+      ],
+      "per_hurdle_contact_rates": [
+        0.01,
+        0.27,
+        0.19
+      ],
+      "physical_bar_contact_rate": 0.1433,
+      "physical_post_contact_rate": 0.0133,
+      "median_successful_under_speed_retention": 0.9355,
+      "mean_successful_under_cross_vx": 1.5616,
+      "successful_under_speed_sample_count": 48,
+      "exclusive_terminal_counts": {
+        "goal": 48,
+        "physical_fall": 1,
+        "bar_contact": 43,
+        "post_contact": 4,
+        "bypass": 4,
+        "stall": 0,
+        "timeout": 0,
+        "missed_crossing": 0,
+        "invalid_finish": 0,
+        "out_of_lane": 0,
+        "other": 0
+      },
+      "exclusive_terminal_rates": {
+        "goal": 0.48,
+        "physical_fall": 0.01,
+        "bar_contact": 0.43,
+        "post_contact": 0.04,
+        "bypass": 0.04,
+        "stall": 0.0,
+        "timeout": 0.0,
+        "missed_crossing": 0.0,
+        "invalid_finish": 0.0,
+        "out_of_lane": 0.0,
+        "other": 0.0
+      }
+    }
+  },
+  "selected_limbo_summary": {
+    "feasible": false,
+    "fast_under_42": 0.385,
+    "u42": 0.52,
+    "u44": 0.835,
+    "u46": 0.92,
+    "mean_retention": 0.9848,
+    "max_fall": 0.0
+  },
+  "video_metadata": {
+    "video_file": "stage3a_v42_l3q_local_clearance_042_20261221_172529_eval.mp4",
+    "video_bytes": 693504,
+    "keyframes_file": "stage3a_v42_l3q_local_clearance_042_20261221_172529_keyframes.png",
+    "keyframes_bytes": 497720,
+    "note": "Recorded on Colab before L664 NameError on optional eval_042.mp4; per-attempt sim metadata was not written before exit."
+  }
+}
