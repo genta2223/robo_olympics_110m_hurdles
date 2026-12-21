@@ -28,6 +28,7 @@ EVENT_REWARD_NAMES = frozenset(
         "approach_route_quality",
         "crouch_peak_excess",
         "passage_speed_bonus",
+        "fast_under_bonus",
         "recovery_bonus",
         "hurdle_contact",
         "hurdle_knockdown",
@@ -456,6 +457,11 @@ def reward_crouch_pitch_sq(env: HurdleEnv) -> torch.Tensor:
     return torch.where(in_zone, env.base_pitch ** 2, torch.zeros_like(env.base_pitch))
 
 
+def reward_fast_under_bonus(env: HurdleEnv) -> torch.Tensor:
+    """Stage 3A-v4.3 event bonus aligned with fast_under_finish_rate (not scaled by dt)."""
+    return getattr(env, "newly_fast_under_bonus", torch.zeros_like(env.rew_buf))
+
+
 REWARD_REGISTRY: Dict[str, Callable[["HurdleEnv"], torch.Tensor]] = {
     "tracking_lin_vel_x": reward_tracking_lin_vel_x,
     "forward_progress": reward_forward_progress,
@@ -511,6 +517,7 @@ REWARD_REGISTRY: Dict[str, Callable[["HurdleEnv"], torch.Tensor]] = {
     "crouch_clearance_quality": reward_crouch_clearance_quality,
     "crouch_top_vz_sq": reward_crouch_top_vz_sq,
     "crouch_pitch_sq": reward_crouch_pitch_sq,
+    "fast_under_bonus": reward_fast_under_bonus,
 }
 
 

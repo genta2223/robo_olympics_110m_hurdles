@@ -523,6 +523,9 @@ class HurdleEnv:
         self.height_tracking_width_m: float = float(env_cfg.get("height_tracking_width_m", 0.035))
         self.v42_cfg: Dict[str, Any] = dict(env_cfg.get("v42", {}) or {})
         self.v42_enabled: bool = bool(self.v42_cfg.get("enabled", False))
+        self.v43_cfg: Dict[str, Any] = dict(env_cfg.get("v43", {}) or {})
+        self.v43_enabled: bool = bool(self.v43_cfg.get("enabled", False))
+        self.newly_fast_under_bonus = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         self.crouch_peak_excess_max = torch.zeros(
             (self.num_envs, max(self.num_hurdles, 1)), device=self.device, dtype=torch.float32
         )
@@ -790,6 +793,8 @@ class HurdleEnv:
             self.newly_recovery_bonus.zero_()
         if hasattr(self, "newly_crouch_peak_excess"):
             self.newly_crouch_peak_excess.zero_()
+        if hasattr(self, "newly_fast_under_bonus"):
+            self.newly_fast_under_bonus.zero_()
         self.newly_foot_clearance_score.zero_()
         self.newly_foot_worst_margin_score.zero_()
         self.step_foot_approach_score.zero_()
@@ -1531,13 +1536,15 @@ class HurdleEnv:
                     newly_indet = newly_cleared & (~newly_under) & (~newly_over)
                     self.hurdle_under_cleared[:, h_idx] |= newly_under
                     self.hurdle_over_cleared[:, h_idx] |= newly_over
+                    newly_under_v4_local = torch.zeros_like(newly_under)
                     if hasattr(self, "hurdle_under_v31_cleared"):
                         self.hurdle_under_v31_cleared[:, h_idx] |= (
                             newly_under & self.hurdle_under_overlap_seen[:, h_idx] & self.hurdle_under_overlap_clean[:, h_idx]
                         )
-                        self.hurdle_under_v4_local_cleared[:, h_idx] |= (
+                        newly_under_v4_local = (
                             newly_under & self.hurdle_local_under_overlap_seen[:, h_idx] & (~self.hurdle_local_under_violation[:, h_idx])
                         )
+                        self.hurdle_under_v4_local_cleared[:, h_idx] |= newly_under_v4_local
                     if hasattr(self, "hurdle_indeterminate_cleared"):
                         self.hurdle_indeterminate_cleared[:, h_idx] |= newly_indet
                     if newly_cleared.any():
@@ -1552,6 +1559,19 @@ class HurdleEnv:
                         )
                         self.newly_passage_speed_bonus += torch.where(valid_spd, psb, torch.zeros_like(psb))
                         self.newly_recovery_bonus += newly_cleared.to(dtype=torch.float32)
+                        if (
+                            bool(getattr(self, "v43_enabled", False))
+                            or float(self.reward_weights.get("fast_under_bonus", 0.0)) != 0.0
+                        ) and hasattr(self, "newly_fast_under_bonus"):
+                            no_c = (~self.hurdle_physical_bar_contact[:, h_idx]) & (~self.hurdle_physical_post_contact[:, h_idx])
+                            valid_fast = newly_under_v4_local & no_c & (e_cnt > 0) & (c_cnt > 0)
+                            fast_now = (
+                                valid_fast
+                                & (v_entry >= 1.30)
+                                & (v_cross >= 1.40)
+                                & ((v_cross / torch.clamp(v_entry, min=0.50)) >= 0.90)
+                            )
+                            self.newly_fast_under_bonus += fast_now.to(dtype=torch.float32)
                 else:
                     newly_under = newly_cleared & is_under_mode
                     newly_over = newly_cleared & (~is_under_mode)
@@ -2344,6 +2364,8 @@ class HurdleEnv:
         if hasattr(self, "crouch_peak_excess_max"):
             self.crouch_peak_excess_max[envs_idx] = 0.0
             self.newly_crouch_peak_excess[envs_idx] = 0.0
+        if hasattr(self, "newly_fast_under_bonus"):
+            self.newly_fast_under_bonus[envs_idx] = 0.0
         if hasattr(self, "prev_part_top_z"):
             self.prev_part_top_z[envs_idx] = (reset_pos[:, 2:3] + 0.08).expand(-1, 3)
             self.part_top_vz[envs_idx] = 0.0

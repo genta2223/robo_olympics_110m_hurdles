@@ -38,6 +38,11 @@ class AutonomousExpertRouter:
         limbo_min_height_m: float = 0.36,
         commit_dx_m: float = 1.80,
         release_dx_m: float = -0.60,
+        jump_to_limbo_commit_dx_m: Optional[float] = None,
+        jump_to_limbo_blend_time_s: Optional[float] = None,
+        limbo_to_jump_commit_dx_m: Optional[float] = None,
+        limbo_to_jump_blend_time_s: Optional[float] = None,
+        immediate_return_to_jump: bool = False,
     ) -> None:
         self.jump_fn = jump_fn
         self.limbo_fn = limbo_fn
@@ -48,10 +53,31 @@ class AutonomousExpertRouter:
         self.limbo_min_height_m = float(limbo_min_height_m)
         self.commit_dx_m = float(commit_dx_m)
         self.release_dx_m = float(release_dx_m)
+        self.jump_to_limbo_commit_dx_m = (
+            float(jump_to_limbo_commit_dx_m) if jump_to_limbo_commit_dx_m is not None else float(commit_dx_m)
+        )
+        self.jump_to_limbo_blend_time_s = (
+            float(jump_to_limbo_blend_time_s) if jump_to_limbo_blend_time_s is not None else float(blend_time_s)
+        )
+        self.limbo_to_jump_commit_dx_m = (
+            float(limbo_to_jump_commit_dx_m) if limbo_to_jump_commit_dx_m is not None else 2.60
+        )
+        self.limbo_to_jump_blend_time_s = (
+            float(limbo_to_jump_blend_time_s) if limbo_to_jump_blend_time_s is not None else float(blend_time_s)
+        )
+        self.immediate_return_to_jump = bool(immediate_return_to_jump)
 
         self.reset(num_envs=num_envs)
 
-    def reset(self, num_envs: Optional[int] = None) -> None:
+    def reset(self, num_envs: Optional[int] = None, env_ids: Optional[torch.Tensor] = None) -> None:
+        if env_ids is not None:
+            if len(env_ids) == 0:
+                return
+            self.gate[env_ids] = 0.0
+            self.target_gate[env_ids] = 0.0
+            self.committed[env_ids] = False
+            self.prev_dx[env_ids] = 10.0
+            return
         n = int(num_envs) if num_envs is not None else int(self.gate.shape[0])
         self.gate = torch.zeros((n,), device=self.device, dtype=torch.float32)
         self.target_gate = torch.zeros((n,), device=self.device, dtype=torch.float32)
@@ -92,18 +118,29 @@ class AutonomousExpertRouter:
         should_release = self.committed & ((~has_active) | (dx <= self.release_dx_m) | target_switched)
         self.committed = self.committed & (~should_release)
 
-        # Commit strictly when unlocked, approaching (dx <= commit_dx_m), and bar height matches a clear mode
-        can_commit = (~self.committed) & has_active & (dx <= self.commit_dx_m) & (dx > self.release_dx_m)
-        commit_limbo = can_commit & (bar_h >= self.limbo_min_height_m)
-        commit_jump = can_commit & (bar_h <= self.jump_max_height_m)
+        # R0.1 immediate return to JUMP upon clearing a blue bar and seeing an upcoming red bar
+        if self.immediate_return_to_jump:
+            imm_jump = target_switched & has_active & (bar_h <= self.jump_max_height_m) & (self.target_gate > 0.5)
+            self.target_gate = torch.where(imm_jump, torch.zeros_like(self.target_gate), self.target_gate)
+
+        # Commit strictly when unlocked, within directional commit distance, and bar height matches a clear mode
+        unlocked_active = (~self.committed) & has_active & (dx > self.release_dx_m)
+        commit_limbo = unlocked_active & (dx <= self.jump_to_limbo_commit_dx_m) & (bar_h >= self.limbo_min_height_m)
+        commit_jump = unlocked_active & (dx <= self.limbo_to_jump_commit_dx_m) & (bar_h <= self.jump_max_height_m)
 
         self.target_gate = torch.where(commit_limbo, torch.ones_like(self.target_gate), self.target_gate)
         self.target_gate = torch.where(commit_jump, torch.zeros_like(self.target_gate), self.target_gate)
         self.committed = self.committed | commit_limbo | commit_jump
 
-        # Smooth linear interpolation over blend_time_s (e.g. 0.12s -> 6 steps at dt=0.02s)
-        max_delta = self.dt / max(self.blend_time_s, self.dt)
-        step_delta = torch.clamp(self.target_gate - self.gate, -max_delta, max_delta)
+        # Smooth directional linear interpolation (Jump->Limbo vs Limbo->Jump)
+        max_delta_up = self.dt / max(self.jump_to_limbo_blend_time_s, self.dt)
+        max_delta_down = self.dt / max(self.limbo_to_jump_blend_time_s, self.dt)
+        diff = self.target_gate - self.gate
+        step_delta = torch.where(
+            diff >= 0.0,
+            torch.clamp(diff, 0.0, max_delta_up),
+            torch.clamp(diff, -max_delta_down, 0.0),
+        )
         self.gate = torch.clamp(self.gate + step_delta, 0.0, 1.0)
         self.prev_dx = torch.where(has_active, dx, torch.full_like(dx, 10.0))
         return self.gate
@@ -161,6 +198,11 @@ class AutonomousExpertRouter:
             "limbo_min_height_m": self.limbo_min_height_m,
             "commit_dx_m": self.commit_dx_m,
             "release_dx_m": self.release_dx_m,
+            "jump_to_limbo_commit_dx_m": self.jump_to_limbo_commit_dx_m,
+            "jump_to_limbo_blend_time_s": self.jump_to_limbo_blend_time_s,
+            "limbo_to_jump_commit_dx_m": self.limbo_to_jump_commit_dx_m,
+            "limbo_to_jump_blend_time_s": self.limbo_to_jump_blend_time_s,
+            "immediate_return_to_jump": self.immediate_return_to_jump,
         }
         if not (report["gate0_equivalent_1e_6"] and report["gate1_equivalent_1e_6"]):
             raise RuntimeError(f"AutonomousExpertRouter Gate V42-0 equivalence failed: {report}")
