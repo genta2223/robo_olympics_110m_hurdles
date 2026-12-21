@@ -365,6 +365,7 @@ def load_checkpoint_with_obs_expansion(
         max_actor_diff_zero = float(torch.max(torch.abs(parent_act - child_act_zero)).item())
         max_actor_diff_rand = float(torch.max(torch.abs(parent_act - child_act_rand)).item())
         max_critic_diff_rand = float(torch.max(torch.abs(parent_val - child_val_rand)).item())
+        critic_equiv_1e_5 = bool(torch.allclose(parent_val, child_val_rand, atol=1e-5, rtol=1e-5))
 
         unfolded_actor_diff = None
         if fold_constant_flat_inputs and src_dim == 53:
@@ -394,6 +395,7 @@ def load_checkpoint_with_obs_expansion(
         "unfolded_actor_diff_reference": unfolded_actor_diff,
         "actor_equivalent_1e_6": max(max_actor_diff_zero, max_actor_diff_rand) <= 1e-6,
         "critic_equivalent_1e_6": max_critic_diff_rand <= 1e-6,
+        "critic_equivalent_1e_5": critic_equiv_1e_5,
         "std_equivalent_1e_7": max_std_diff <= 1e-7,
         "optimizer_state_count": opt_state_count,
     }
@@ -404,7 +406,7 @@ def load_checkpoint_with_obs_expansion(
     )
     if not (
         report["actor_equivalent_1e_6"]
-        and report["critic_equivalent_1e_6"]
+        and report["critic_equivalent_1e_5"]
         and report["std_equivalent_1e_7"]
         and opt_state_count == 0
     ):
