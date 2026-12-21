@@ -1,0 +1,20 @@
+{
+  "parent_checkpoint": "model_3409.pt",
+  "parent_checkpoint_sha256": "6c1428adc5e61897df4ac2de5a88a000259736d1b2936d4e498c9e31a69ceea0",
+  "parent_obs_dim": 84,
+  "residual_obs_dim": 92,
+  "residual_scale": 0.5,
+  "max_abs_actor_diff": 0.0,
+  "actor_equivalent_1e_6": true,
+  "max_parent_obs_recon_diff": 1.4901161193847656e-08,
+  "parent_obs_recon_equivalent_1e_6": true,
+  "parent_frozen": true,
+  "parent_trainable_params": 0,
+  "residual_trainable_params": 336025,
+  "optimizer_state_count": 0,
+  "loaded_mode": "frozen_parent_zero_init_residual",
+  "dst_obs_dim": 92,
+  "parent_ref_height_m": 0.1,
+  "trainable_param_count": 336025,
+  "frozen_parent_param_count": 209292
+}
