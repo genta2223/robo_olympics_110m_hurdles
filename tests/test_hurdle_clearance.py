@@ -2042,6 +2042,214 @@ class TestHurdleClearance(unittest.TestCase):
         self.assertEqual(s3["ppo"]["learning_rate"], 2.0e-5)
         self.assertEqual(s3["ppo"]["max_iterations"], 150)
 
+    def test_54_stage3a_high_bar_042_under_clear_and_obs_sync(self) -> None:
+        """At h=0.42m (bottom=0.39m), normal/light-crouch pass (base_z=0.32m) achieves under_clear & clean_clear, and obs col 51/60..63 sync to 0.42m."""
+        env = _build_hurdle_test_env(hurdle_positions=[5.0], hurdle_height_m=0.10, num_obs=88)
+        env.adaptive_height_enabled = True
+        env.term_base_height = 0.11
+        env.landing_min_height_m = 0.13
+        env.reward_weights["limbo_speed_bonus"] = 5.0
+        env.hurdle_bar_top_z[0, 0] = 0.42
+        env.hurdle_bar_bottom_z[0, 0] = 0.39
+
+        # Obs col 51 (next_h) must report actual 0.42m (NOT stale track.hurdle_height_m=0.10m)
+        env._compute_observations()
+        self.assertAlmostEqual(float(env.obs_buf[0, 51].item()), 0.42, places=4)
+
+        # Pass under h=0.42m at light-crouch/normal running height base_z=0.32m, vx=1.4 m/s
+        env.robot.pos[0] = torch.tensor([4.70, 0.0, 0.32])
+        env.robot.vel[0] = torch.tensor([1.4, 0.0, 0.0])
+        _set_feet(env, [(4.80, 0.12, 0.02), (4.80, -0.12, 0.02), (4.60, 0.12, 0.02), (4.60, -0.12, 0.02)])
+        env.step(torch.zeros((1, 12)))
+
+        env.robot.pos[0] = torch.tensor([5.25, 0.0, 0.32])
+        env.robot.vel[0] = torch.tensor([1.4, 0.0, 0.0])
+        _set_feet(env, [(5.35, 0.12, 0.02), (5.35, -0.12, 0.02), (5.15, 0.12, 0.02), (5.15, -0.12, 0.02)])
+        env.step(torch.zeros((1, 12)))
+        self.assertFalse(bool(env.hurdle_contacted[0, 0].item()))
+        self.assertFalse(bool(env.hurdle_missed[0, 0].item()))
+        self.assertTrue(bool(env.hurdle_geometric_pass[0, 0].item()))
+
+        limbo_total = 0.0
+        for step_i in range(15):
+            env.robot.pos[0] = torch.tensor([5.30 + 0.03 * step_i, 0.0, 0.32])
+            env.robot.vel[0] = torch.tensor([1.4, 0.0, 0.0])
+            env.step(torch.zeros((1, 12)))
+            _, terms = compute_rewards(env, env.reward_weights)
+            limbo_total += float(terms["limbo_speed_bonus"].item())
+
+        self.assertTrue(bool(env.hurdle_cleared[0, 0].item()))
+        self.assertTrue(bool(env.hurdle_under_cleared[0, 0].item()))
+        self.assertFalse(bool(env.hurdle_over_cleared[0, 0].item()))
+        self.assertFalse(bool(env.stalled_buf[0].item()))
+        self.assertAlmostEqual(limbo_total, 5.0, places=4)
+
+    def _init_v3_buffers(self, env: HurdleEnv) -> None:
+        n = env.num_envs
+        h = env.num_hurdles
+        env.adaptive_height_enabled = True
+        env.adaptive_height_version = 3
+        env.adaptive_height_cfg = {"enabled": True, "version": 3, "bar_thickness_m": 0.03, "post_height_m": 0.46}
+        env.bar_thickness_m = 0.03
+        env.suppress_jump_shaping_on_high_bar = False
+        env.hurdle_bar_top_z = torch.full((n, h), 0.42, dtype=torch.float32)
+        env.hurdle_bar_bottom_z = torch.full((n, h), 0.39, dtype=torch.float32)
+        env.hurdle_over_cleared = torch.zeros((n, h), dtype=torch.bool)
+        env.hurdle_under_cleared = torch.zeros((n, h), dtype=torch.bool)
+        env.hurdle_indeterminate_cleared = torch.zeros((n, h), dtype=torch.bool)
+        env.hurdle_cross_base_z = torch.full((n, h), float("nan"), dtype=torch.float32)
+        env.hurdle_cross_vx = torch.zeros((n, h), dtype=torch.float32)
+        env.last_base_pos_z = env.base_pos[:, 2].clone()
+        env.body_top_z = env.base_pos[:, 2] + 0.08
+        env.prev_body_top_z = env.body_top_z.clone()
+        env.body_top_vz = torch.zeros((n,), dtype=torch.float32)
+        env.head_top_z = env.body_top_z.clone()
+        env.back_top_z = env.base_pos[:, 2] + 0.07
+        env.ep_max_x = env.base_pos[:, 0].clone()
+        env.hurdle_physical_bar_contact = torch.zeros((n, h), dtype=torch.bool)
+        env.hurdle_physical_post_contact = torch.zeros((n, h), dtype=torch.bool)
+        env.hurdle_legacy_contacted = torch.zeros((n, h), dtype=torch.bool)
+        env.hurdle_first_contact_link = torch.zeros((n, h), dtype=torch.long)
+        env.hurdle_entry_vx_sum = torch.zeros((n, h), dtype=torch.float32)
+        env.hurdle_entry_vx_cnt = torch.zeros((n, h), dtype=torch.long)
+        env.hurdle_cross_vx_sum = torch.zeros((n, h), dtype=torch.float32)
+        env.hurdle_cross_vx_cnt = torch.zeros((n, h), dtype=torch.long)
+        env.hurdle_under_overlap_seen = torch.zeros((n, h), dtype=torch.bool)
+        env.hurdle_under_overlap_clean = torch.ones((n, h), dtype=torch.bool)
+        env.newly_limbo_speed_bonus = torch.zeros((n,), dtype=torch.float32)
+        env.newly_route_quality_progress = torch.zeros((n,), dtype=torch.float32)
+        env.newly_passage_speed_bonus = torch.zeros((n,), dtype=torch.float32)
+        env.newly_recovery_bonus = torch.zeros((n,), dtype=torch.float32)
+        env.last_terminal_reason = torch.zeros((n,), dtype=torch.long)
+
+    def test_stage3a_v3_residual_actor_critic_zero_init_and_frozen_parent(self) -> None:
+        import tempfile
+        from models.residual_actor_critic import ResidualActorCritic
+
+        ac = ResidualActorCritic(
+            num_obs=92,
+            parent_obs_dim=84,
+            num_actions=12,
+            residual_scale=0.50,
+            parent_ref_height_m=0.10,
+        )
+        # Create dummy 84-dim parent checkpoint
+        dummy_sd = {
+            f"actor.{k}": v.clone() for k, v in ac.parent_actor.state_dict().items()
+        }
+        dummy_sd["std"] = torch.full((12,), 0.35, dtype=torch.float32)
+        with tempfile.TemporaryDirectory() as td:
+            ckpt_path = os.path.join(td, "parent_84.pt")
+            torch.save({"model_state_dict": dummy_sd, "iter": 3409}, ckpt_path)
+            ac.load_parent_checkpoint(ckpt_path, device="cpu")
+
+        equiv = ac.verify_zero_init_equivalence(device="cpu")
+        self.assertTrue(equiv["actor_equivalent_1e_6"])
+        self.assertLessEqual(equiv["max_abs_actor_diff"], 1e-6)
+        self.assertTrue(equiv["parent_frozen"])
+
+        # Verify backward pass leaves parent_actor gradients untouched while training residual_actor
+        obs92 = torch.randn((8, 92), dtype=torch.float32)
+        mu = ac.act_inference(obs92)
+        loss = (mu ** 2).mean()
+        loss.backward()
+        for p in ac.parent_actor.parameters():
+            self.assertFalse(p.requires_grad)
+            self.assertIsNone(p.grad)
+        res_grads = [p.grad for p in ac.residual_actor.parameters() if p.grad is not None]
+        self.assertGreater(len(res_grads), 0)
+
+    def test_stage3a_v3_92dim_obs_and_non_redundancy(self) -> None:
+        env = _build_hurdle_test_env(num_envs=2, num_obs=92)
+        self._init_v3_buffers(env)
+        env.hurdle_bar_top_z[:, 0] = torch.tensor([0.10, 0.42])
+        env.hurdle_bar_bottom_z[:, 0] = torch.tensor([0.07, 0.39])
+        env.head_top_z[:] = torch.tensor([0.40, 0.36])
+        env.back_top_z[:] = torch.tensor([0.39, 0.33])
+        env.body_top_z[:] = torch.tensor([0.40, 0.36])
+        env.body_top_vz[:] = torch.tensor([0.0, -0.5])
+
+        env._compute_observations()
+        self.assertEqual(tuple(env.obs_buf.shape), (2, 92))
+        self.assertTrue(torch.isfinite(env.obs_buf).all())
+        self.assertAlmostEqual(float(env.obs_buf[0, 51].item()), 0.10, places=4)
+        self.assertAlmostEqual(float(env.obs_buf[1, 51].item()), 0.42, places=4)
+        # Parent obs 84 must have ref_height = 0.10m in col 51 for both envs
+        parent_obs = env.extras["observations"]["parent_obs"]
+        self.assertEqual(tuple(parent_obs.shape), (2, 84))
+        self.assertAlmostEqual(float(parent_obs[1, 51].item()), 0.10, places=4)
+        # Head and back margins differ when head_top_z != back_top_z
+        self.assertNotAlmostEqual(float(env.obs_buf[1, 86].item()), float(env.obs_buf[1, 87].item()), places=3)
+
+    def test_stage3a_v3_route_quality_anti_loitering_and_event_rewards(self) -> None:
+        for rname in ("route_quality_progress", "passage_speed_bonus", "recovery_bonus"):
+            self.assertIn(rname, EVENT_REWARD_NAMES)
+
+        env = _build_hurdle_test_env(num_envs=1, num_obs=92)
+        self._init_v3_buffers(env)
+        env.reward_weights["route_quality_progress"] = 4.0
+        env.reward_weights["passage_speed_bonus"] = 6.0
+        env.reward_weights["recovery_bonus"] = 3.0
+        env.hurdle_bar_top_z[0, 0] = 0.42
+        env.hurdle_bar_bottom_z[0, 0] = 0.39
+
+        # Forward progress into approach window -> positive route_quality_progress
+        env.robot.pos[0] = torch.tensor([4.05, 0.0, 0.28])
+        env.robot.vel[0] = torch.tensor([1.5, 0.0, 0.0])
+        _set_feet(env, [(4.15, 0.12, 0.02), (4.15, -0.12, 0.02), (3.95, 0.12, 0.02), (3.95, -0.12, 0.02)])
+        env.step(torch.zeros((1, 12)))
+        _, terms_fwd = compute_rewards(env, env.reward_weights)
+        self.assertGreater(float(terms_fwd["route_quality_progress"].item()), 0.0)
+
+        # Loitering at same X -> zero route_quality_progress (anti-loitering)
+        env.step(torch.zeros((1, 12)))
+        _, terms_stay = compute_rewards(env, env.reward_weights)
+        self.assertAlmostEqual(float(terms_stay["route_quality_progress"].item()), 0.0, places=6)
+
+        # Moving backward -> zero route_quality_progress
+        env.robot.pos[0] = torch.tensor([3.95, 0.0, 0.28])
+        env.step(torch.zeros((1, 12)))
+        _, terms_back = compute_rewards(env, env.reward_weights)
+        self.assertAlmostEqual(float(terms_back["route_quality_progress"].item()), 0.0, places=6)
+
+    def test_stage3a_v3_exclusive_terminal_reasons_and_p1_config(self) -> None:
+        import yaml
+        from envs.hurdle_env import TERMINAL_REASON_NAMES
+
+        cfg_path = os.path.join(REPO_ROOT, "configs", "stage3a_v3_p1_single_limbo.yaml")
+        self.assertTrue(os.path.exists(cfg_path))
+        with open(cfg_path, "r", encoding="utf-8") as f:
+            cfg = yaml.safe_load(f)
+        self.assertEqual(int(cfg["observations"]["num_obs"]), 92)
+        self.assertTrue(cfg["residual_policy"]["enabled"])
+        self.assertEqual(cfg["track"]["hurdle_positions"], [5.0])
+        self.assertAlmostEqual(float(cfg["ppo"]["learning_rate"]), 1.0e-4, places=8)
+        self.assertEqual(int(cfg["ppo"]["max_iterations"]), 50)
+        self.assertEqual(
+            cfg["train"]["expected_parent_sha256"],
+            "6c1428adc5e61897df4ac2de5a88a000259736d1b2936d4e498c9e31a69ceea0",
+        )
+        probs = [float(s["prob"]) for s in cfg["env"]["adaptive_height"]["scenario_sampling"]]
+        self.assertAlmostEqual(sum(probs), 1.0, places=6)
+
+        # Exclusive terminal assignment on 3 envs: env0=physical_fall, env1=bar_contact, env2=timeout
+        env = _build_hurdle_test_env(num_envs=3, num_obs=92)
+        self._init_v3_buffers(env)
+        env.auto_reset = False
+        # env0 falls (z < 0.10)
+        env.robot.pos[0] = torch.tensor([4.0, 0.0, 0.05])
+        # env1 hits bar at x=5.0, z=0.39..0.42
+        env.robot.pos[1] = torch.tensor([5.0, 0.0, 0.38])
+        # env2 times out
+        env.episode_length_buf[2] = env.max_episode_length - 1
+        env.robot.pos[2] = torch.tensor([4.2, 0.0, 0.30])
+        _, _, dones, _ = env.step(torch.zeros((3, 12)))
+        self.assertTrue(bool(dones.all().item()))
+        reasons = [TERMINAL_REASON_NAMES[int(c)] for c in env.last_terminal_reason.tolist()]
+        self.assertEqual(reasons[0], "physical_fall")
+        self.assertEqual(reasons[1], "bar_contact")
+        self.assertEqual(reasons[2], "timeout")
+
 
 if __name__ == "__main__":
     unittest.main()

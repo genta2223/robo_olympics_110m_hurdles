@@ -380,6 +380,120 @@ def load_checkpoint_with_obs_expansion(
     return True, report
 
 
+def install_residual_actor_critic(
+    runner: OnPolicyRunner,
+    env: HurdleEnv,
+    cfg: Dict[str, Any],
+    ckpt_path: str,
+    device: str,
+    target_lr: float,
+    output_dir: Optional[str] = None,
+    audit_inbox_dir: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Install frozen-parent + trainable-residual ActorCritic onto runner and rebuild Adam optimizer."""
+    from models.residual_actor_critic import ResidualActorCritic
+
+    res_cfg = cfg.get("residual_policy", {}) or {}
+    ppo_cfg = cfg.get("ppo", {}) or {}
+    parent_obs_dim = int(res_cfg.get("parent_obs_dim", 84))
+    parent_hidden = tuple(res_cfg.get("parent_hidden_dims", [512, 256, 128]))
+    res_hidden = tuple(res_cfg.get("residual_hidden_dims", [256, 256, 128]))
+    critic_hidden = tuple(res_cfg.get("critic_hidden_dims", [512, 256, 128]))
+    residual_scale = float(res_cfg.get("residual_scale", 0.50))
+    parent_ref_h = float(res_cfg.get("parent_ref_height_m", 0.10))
+    init_noise_std = float(ppo_cfg.get("init_noise_std", 0.5))
+
+    residual_ac = ResidualActorCritic(
+        num_obs=int(env.num_obs),
+        parent_obs_dim=parent_obs_dim,
+        num_actions=int(env.num_actions),
+        parent_hidden_dims=parent_hidden,
+        residual_hidden_dims=res_hidden,
+        critic_hidden_dims=critic_hidden,
+        residual_scale=residual_scale,
+        parent_ref_height_m=parent_ref_h,
+        init_noise_std=init_noise_std,
+    ).to(device)
+
+    ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
+    ckpt_sd = ckpt.get("model_state_dict", ckpt)
+    is_residual_ckpt = any(k.startswith("parent_actor.") for k in ckpt_sd.keys())
+
+    if is_residual_ckpt:
+        residual_ac.load_state_dict(ckpt_sd, strict=True)
+        residual_ac.freeze_parent()
+        load_info = {
+            "loaded_mode": "residual_checkpoint",
+            "parent_iter": int(ckpt.get("iter", 0)),
+        }
+        equiv_report = {
+            "parent_checkpoint": os.path.basename(ckpt_path),
+            "parent_checkpoint_sha256": _sha256_file(ckpt_path),
+            "loaded_mode": "residual_checkpoint",
+            "parent_frozen": all(not p.requires_grad for p in residual_ac.parent_actor.parameters()),
+            "residual_scale": residual_scale,
+            "num_obs": int(env.num_obs),
+            "parent_obs_dim": parent_obs_dim,
+        }
+    else:
+        load_info = residual_ac.load_parent_checkpoint(ckpt_path, device=device)
+        equiv = residual_ac.verify_zero_init_equivalence(device=device)
+        equiv_report = {
+            "parent_checkpoint": os.path.basename(ckpt_path),
+            "parent_checkpoint_sha256": _sha256_file(ckpt_path),
+            "loaded_mode": "frozen_parent_zero_init_residual",
+            "parent_obs_dim": parent_obs_dim,
+            "dst_obs_dim": int(env.num_obs),
+            "residual_scale": residual_scale,
+            "parent_ref_height_m": parent_ref_h,
+            **load_info,
+            **equiv,
+        }
+        if not equiv["actor_equivalent_1e_6"] or not equiv["parent_frozen"]:
+            raise RuntimeError(f"Residual zero-init equivalence check failed: {equiv_report}")
+
+    # Swap policy onto runner.alg
+    if hasattr(runner.alg, "actor_critic"):
+        runner.alg.actor_critic = residual_ac
+    if hasattr(runner.alg, "policy"):
+        runner.alg.policy = residual_ac
+    runner.current_learning_iteration = int(ckpt.get("iter", 0))
+
+    # Rebuild Adam optimizer strictly over trainable parameters (parent_actor excluded)
+    trainable_params = list(residual_ac.trainable_parameters())
+    parent_param_ids = {id(p) for p in residual_ac.parent_actor.parameters()}
+    if any(id(p) in parent_param_ids for p in trainable_params):
+        raise RuntimeError("Frozen parent_actor parameter leaked into trainable optimizer parameters!")
+    runner.alg.optimizer = torch.optim.Adam(trainable_params, lr=target_lr)
+    if hasattr(runner.alg, "learning_rate"):
+        runner.alg.learning_rate = target_lr
+
+    equiv_report["optimizer_state_count"] = len(runner.alg.optimizer.state)
+    equiv_report["trainable_param_count"] = sum(p.numel() for p in trainable_params)
+    equiv_report["frozen_parent_param_count"] = sum(p.numel() for p in residual_ac.parent_actor.parameters())
+
+    print(
+        f"[train] Installed ResidualActorCritic ({parent_obs_dim}->{env.num_obs}, scale={residual_scale}): "
+        f"mode={equiv_report['loaded_mode']}, max_diff={equiv_report.get('max_abs_actor_diff', 0.0):.3e}, "
+        f"frozen_parent_params={equiv_report['frozen_parent_param_count']}, "
+        f"trainable_params={equiv_report['trainable_param_count']}, opt_state={equiv_report['optimizer_state_count']}"
+    )
+
+    if output_dir:
+        os.makedirs(output_dir, exist_ok=True)
+        fname = "stage3a_v3_transfer_equivalence.json"
+        with open(os.path.join(output_dir, fname), "w", encoding="utf-8", newline="\n") as f:
+            json.dump(equiv_report, f, indent=2)
+            f.write("\n")
+        if audit_inbox_dir:
+            os.makedirs(audit_inbox_dir, exist_ok=True)
+            with open(os.path.join(audit_inbox_dir, fname), "w", encoding="utf-8", newline="\n") as f:
+                json.dump(equiv_report, f, indent=2)
+                f.write("\n")
+
+    return equiv_report
+
+
 class HistoryOnPolicyRunner(OnPolicyRunner):
     """OnPolicyRunner wrapper with noise clamping, curriculum jitter, best checkpoints, and JSON history."""
 
@@ -746,33 +860,50 @@ def main() -> None:
     if args.resume:
         parent_checkpoint = args.resume
         parent_checkpoint_sha256 = verify_expected_parent_sha256(args.resume, train_expected_parent_sha256)
-        print(f"[train] Resuming from checkpoint: {args.resume} (reset_optimizer={train_reset_optimizer})")
-        # Steps 1-3: load checkpoint -> restore Actor/Critic -> clear Adam optimizer state if enabled
-        expanded, transfer_report = load_checkpoint_with_obs_expansion(
-            runner,
-            args.resume,
-            device=device,
-            reset_optimizer=train_reset_optimizer,
-            output_dir=output_dir,
-            audit_inbox_dir=args.audit_inbox_dir,
-        )
-
-        # Step 4: Explicitly override learning_rate from YAML so optimizer doesn't keep stale LR
         target_lr = float(ppo_cfg.get("learning_rate", 3.0e-4))
         effective_learning_rate = target_lr
-        if hasattr(runner.alg, "learning_rate"):
-            runner.alg.learning_rate = target_lr
-        applied_lrs: List[float] = []
-        if hasattr(runner.alg, "optimizer") and runner.alg.optimizer is not None:
-            for pg in runner.alg.optimizer.param_groups:
-                pg["lr"] = target_lr
-                applied_lrs.append(float(pg["lr"]))
+        residual_enabled = bool(cfg.get("residual_policy", {}).get("enabled", False))
+
+        if residual_enabled:
+            print(f"[train] Installing ResidualActorCritic from parent: {args.resume}")
+            transfer_report = install_residual_actor_critic(
+                runner=runner,
+                env=env,
+                cfg=cfg,
+                ckpt_path=args.resume,
+                device=device,
+                target_lr=target_lr,
+                output_dir=output_dir,
+                audit_inbox_dir=args.audit_inbox_dir,
+            )
+            expanded = True
             optimizer_state_count = len(runner.alg.optimizer.state)
-        print(
-            f"[train] Applied YAML learning_rate after resume: {target_lr} "
-            f"(obs_expanded={expanded}, alg.learning_rate={getattr(runner.alg, 'learning_rate', None)}, "
-            f"optimizer_lrs={applied_lrs}, optimizer_state_count={optimizer_state_count})"
-        )
+        else:
+            print(f"[train] Resuming from checkpoint: {args.resume} (reset_optimizer={train_reset_optimizer})")
+            # Steps 1-3: load checkpoint -> restore Actor/Critic -> clear Adam optimizer state if enabled
+            expanded, transfer_report = load_checkpoint_with_obs_expansion(
+                runner,
+                args.resume,
+                device=device,
+                reset_optimizer=train_reset_optimizer,
+                output_dir=output_dir,
+                audit_inbox_dir=args.audit_inbox_dir,
+            )
+
+            # Step 4: Explicitly override learning_rate from YAML so optimizer doesn't keep stale LR
+            if hasattr(runner.alg, "learning_rate"):
+                runner.alg.learning_rate = target_lr
+            applied_lrs: List[float] = []
+            if hasattr(runner.alg, "optimizer") and runner.alg.optimizer is not None:
+                for pg in runner.alg.optimizer.param_groups:
+                    pg["lr"] = target_lr
+                    applied_lrs.append(float(pg["lr"]))
+                optimizer_state_count = len(runner.alg.optimizer.state)
+            print(
+                f"[train] Applied YAML learning_rate after resume: {target_lr} "
+                f"(obs_expanded={expanded}, alg.learning_rate={getattr(runner.alg, 'learning_rate', None)}, "
+                f"optimizer_lrs={applied_lrs}, optimizer_state_count={optimizer_state_count})"
+            )
 
         # Step 5: Optional action std rescaling strictly AFTER resume + Adam reset + LR apply, BEFORE prefill
         if train_resume_action_std.get("enabled", False):

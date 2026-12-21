@@ -24,6 +24,9 @@ EVENT_REWARD_NAMES = frozenset(
         "hurdle_clearance",
         "jump_clearance_bonus",
         "limbo_speed_bonus",
+        "route_quality_progress",
+        "passage_speed_bonus",
+        "recovery_bonus",
         "hurdle_contact",
         "hurdle_knockdown",
         "hurdle_bypass",
@@ -236,6 +239,30 @@ def reward_limbo_crouch_shaping(env: HurdleEnv) -> torch.Tensor:
     return torch.where(in_zone & has_headroom, crouch_gauss * speed_factor, torch.zeros_like(base_z))
 
 
+def reward_route_quality_progress(env: HurdleEnv) -> torch.Tensor:
+    """Forward-progress-gated autonomous route quality (max of over/under margin, unscaled by dt)."""
+    buf = getattr(env, "newly_route_quality_progress", None)
+    if buf is None:
+        return torch.zeros_like(env.rew_buf)
+    return buf
+
+
+def reward_passage_speed_bonus(env: HurdleEnv) -> torch.Tensor:
+    """One-shot speed-retention bonus on finalized clean clearance (over or under, unscaled by dt)."""
+    buf = getattr(env, "newly_passage_speed_bonus", None)
+    if buf is None:
+        return torch.zeros_like(env.rew_buf)
+    return buf
+
+
+def reward_recovery_bonus(env: HurdleEnv) -> torch.Tensor:
+    """One-shot recovery confirmation bonus on finalized contactless clearance (unscaled by dt)."""
+    buf = getattr(env, "newly_recovery_bonus", None)
+    if buf is None:
+        return torch.zeros_like(env.rew_buf)
+    return buf
+
+
 def reward_hurdle_contact(env: HurdleEnv) -> torch.Tensor:
     """Capped one-shot penalty on hurdle contact/disturbance."""
     return env.newly_contacted_weight
@@ -315,6 +342,9 @@ REWARD_REGISTRY: Dict[str, Callable[["HurdleEnv"], torch.Tensor]] = {
     "jump_clearance_bonus": reward_jump_clearance_bonus,
     "limbo_speed_bonus": reward_limbo_speed_bonus,
     "limbo_crouch_shaping": reward_limbo_crouch_shaping,
+    "route_quality_progress": reward_route_quality_progress,
+    "passage_speed_bonus": reward_passage_speed_bonus,
+    "recovery_bonus": reward_recovery_bonus,
     "hurdle_contact": reward_hurdle_contact,
     "hurdle_knockdown": reward_hurdle_knockdown,
     "hurdle_bypass": reward_hurdle_bypass,

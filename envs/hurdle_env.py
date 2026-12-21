@@ -137,6 +137,32 @@ def classify_terminations(
     return physical_fall, out_of_lane, newly_finished, finished_buf, time_out, reset_buf
 
 
+# Exclusive episode terminal reason codes (Stage 3A-v3 100% accounting)
+TERMINAL_REASON_NAMES: Tuple[str, ...] = (
+    "none",
+    "goal",
+    "physical_fall",
+    "bar_contact",
+    "post_contact",
+    "bypass",
+    "stall",
+    "timeout",
+    "missed_crossing",
+    "invalid_finish",
+    "out_of_lane",
+    "other",
+)
+
+CONTACT_LINK_NAMES: Tuple[str, ...] = (
+    "none",
+    "head",
+    "back",
+    "rear",
+    "foot",
+    "post",
+)
+
+
 class HurdleEnv:
     """RSL-RL compatible vectorized Unitree Go2 Hurdles environment."""
 
@@ -171,10 +197,10 @@ class HurdleEnv:
 
         self.num_actions = len(GO2_JOINT_NAMES)
         obs_cfg = cfg.get("observations", {})
-        # Obs: 53, 68, 78, 84, or 88 (+4 adaptive bar height features)
+        # Obs: 53, 68, 78, 84, 88, or 92 (Stage 3A-v3 residual)
         self.num_obs = int(obs_cfg.get("num_obs", 53))
-        if self.num_obs not in (53, 68, 78, 84, 88):
-            raise ValueError(f"Unsupported observations.num_obs={self.num_obs}; expected 53, 68, 78, 84, or 88.")
+        if self.num_obs not in (53, 68, 78, 84, 88, 92):
+            raise ValueError(f"Unsupported observations.num_obs={self.num_obs}; expected 53, 68, 78, 84, 88, or 92.")
         self.hurdle_target_switch = str(obs_cfg.get("hurdle_target_switch", "clean_confirm"))
         if self.hurdle_target_switch not in ("clean_confirm", "geometric_pass"):
             raise ValueError(
@@ -247,6 +273,7 @@ class HurdleEnv:
         # Stage 3A: Optional adaptive-height hurdle-limbo mode (default False -> zero impact on Stage 2C)
         self.adaptive_height_cfg: Dict[str, Any] = dict(env_cfg.get("adaptive_height", {}))
         self.adaptive_height_enabled: bool = bool(self.adaptive_height_cfg.get("enabled", False))
+        self.adaptive_height_version: int = int(self.adaptive_height_cfg.get("version", 2))
         self.bar_thickness_m: float = float(self.adaptive_height_cfg.get("bar_thickness_m", 0.03))
         self.suppress_jump_shaping_on_high_bar: bool = bool(
             self.adaptive_height_cfg.get("suppress_jump_shaping_on_high_bar", True)
@@ -442,11 +469,47 @@ class HurdleEnv:
         self.hurdle_bar_bottom_z = torch.clamp(self.hurdle_bar_top_z - self.bar_thickness_m, min=0.0)
         self.hurdle_over_cleared = torch.zeros((self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool)
         self.hurdle_under_cleared = torch.zeros((self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool)
+        self.hurdle_indeterminate_cleared = torch.zeros(
+            (self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool
+        )
         self.hurdle_cross_base_z = torch.full(
             (self.num_envs, self.num_hurdles), float("nan"), device=self.device, dtype=torch.float32
         )
         self.hurdle_cross_vx = torch.zeros((self.num_envs, self.num_hurdles), device=self.device, dtype=torch.float32)
         self.newly_limbo_speed_bonus = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
+        # Stage 3A-v3 full-body envelope, physical/legacy contact confusion, progress & speed-retention buffers
+        self.body_top_z = torch.full((self.num_envs,), 0.42, device=self.device, dtype=torch.float32)
+        self.prev_body_top_z = torch.full((self.num_envs,), 0.42, device=self.device, dtype=torch.float32)
+        self.body_top_vz = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
+        self.head_top_z = torch.full((self.num_envs,), 0.42, device=self.device, dtype=torch.float32)
+        self.back_top_z = torch.full((self.num_envs,), 0.42, device=self.device, dtype=torch.float32)
+        self.ep_max_x = torch.full((self.num_envs,), self.start_x, device=self.device, dtype=torch.float32)
+        self.hurdle_physical_bar_contact = torch.zeros(
+            (self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool
+        )
+        self.hurdle_physical_post_contact = torch.zeros(
+            (self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool
+        )
+        self.hurdle_legacy_contacted = torch.zeros(
+            (self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool
+        )
+        self.hurdle_first_contact_link = torch.zeros(
+            (self.num_envs, self.num_hurdles), device=self.device, dtype=torch.long
+        )
+        self.hurdle_entry_vx_sum = torch.zeros((self.num_envs, self.num_hurdles), device=self.device, dtype=torch.float32)
+        self.hurdle_entry_vx_cnt = torch.zeros((self.num_envs, self.num_hurdles), device=self.device, dtype=torch.float32)
+        self.hurdle_cross_vx_sum = torch.zeros((self.num_envs, self.num_hurdles), device=self.device, dtype=torch.float32)
+        self.hurdle_cross_vx_cnt = torch.zeros((self.num_envs, self.num_hurdles), device=self.device, dtype=torch.float32)
+        self.hurdle_under_overlap_seen = torch.zeros(
+            (self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool
+        )
+        self.hurdle_under_overlap_clean = torch.ones(
+            (self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool
+        )
+        self.newly_route_quality_progress = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
+        self.newly_passage_speed_bonus = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
+        self.newly_recovery_bonus = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
+        self.last_terminal_reason = torch.zeros(self.num_envs, device=self.device, dtype=torch.long)
         self.hurdle_jump_flight_achieved = torch.zeros(
             (self.num_envs, self.num_hurdles), device=self.device, dtype=torch.bool
         )
@@ -681,6 +744,10 @@ class HurdleEnv:
         self.newly_safe_airborne_quality.zero_()
         if hasattr(self, "newly_limbo_speed_bonus"):
             self.newly_limbo_speed_bonus.zero_()
+        if hasattr(self, "newly_route_quality_progress"):
+            self.newly_route_quality_progress.zero_()
+            self.newly_passage_speed_bonus.zero_()
+            self.newly_recovery_bonus.zero_()
         self.newly_foot_clearance_score.zero_()
         self.newly_foot_worst_margin_score.zero_()
         self.step_foot_approach_score.zero_()
@@ -739,6 +806,34 @@ class HurdleEnv:
         w_approach = max(float(self.reward_weights.get("foot_approach", 0.0)), 1e-6)
         pen_floor = float(self.hurdle_penalty_floor)  # e.g. -8.0
 
+        ah_on = bool(getattr(self, "adaptive_height_enabled", False))
+        ah_v3 = ah_on and int(getattr(self, "adaptive_height_version", 2)) >= 3
+
+        # Stage 3A-v3: full-body envelope (head/back/center with base_quat rotation) & monotonic progress
+        head_pos = None
+        back_pos = None
+        center_top_z = None
+        mono_dx = None
+        if ah_v3:
+            head_off = torch.tensor([0.27, 0.0, 0.08], device=self.device, dtype=torch.float32).unsqueeze(0).expand(self.num_envs, 3)
+            back_off = torch.tensor([-0.18, 0.0, 0.07], device=self.device, dtype=torch.float32).unsqueeze(0).expand(self.num_envs, 3)
+            ctr_off = torch.tensor([0.0, 0.0, 0.075], device=self.device, dtype=torch.float32).unsqueeze(0).expand(self.num_envs, 3)
+            head_pos = self.base_pos + quat_rotate(self.base_quat, head_off)
+            back_pos = self.base_pos + quat_rotate(self.base_quat, back_off)
+            center_pos = self.base_pos + quat_rotate(self.base_quat, ctr_off)
+            head_top_z = head_pos[:, 2]
+            back_top_z = back_pos[:, 2]
+            center_top_z = center_pos[:, 2]
+            body_top_z_now = torch.maximum(torch.maximum(head_top_z, back_top_z), center_top_z)
+            self.prev_body_top_z[:] = self.body_top_z
+            self.body_top_z[:] = body_top_z_now
+            self.body_top_vz[:] = (body_top_z_now - self.prev_body_top_z) / max(self.dt, 1e-4)
+            self.head_top_z[:] = head_top_z
+            self.back_top_z[:] = back_top_z
+            prev_max_x = self.ep_max_x.clone()
+            self.ep_max_x[:] = torch.maximum(self.ep_max_x, robot_x)
+            mono_dx = torch.clamp(self.ep_max_x - prev_max_x, 0.0, 0.06)
+
         any_relax_active = torch.zeros(self.num_envs, device=self.device, dtype=torch.bool)
 
         for h_idx, entity in enumerate(self.track.hurdle_entities):
@@ -756,32 +851,104 @@ class HurdleEnv:
             disp_xy = torch.sqrt((h_pos[:, 0] - hx) ** 2 + (h_pos[:, 1] - hy) ** 2)
 
             # 1. Contact & knockdown detection with duplicate penalty floor cap (-8.0 per hurdle)
-            ah_on = bool(getattr(self, "adaptive_height_enabled", False))
             if ah_on:
                 bar_top_vec = self.hurdle_bar_top_z[:, h_idx]  # (N,)
                 bar_bot_vec = self.hurdle_bar_bottom_z[:, h_idx]  # (N,)
                 bar_ctr_vec = bar_top_vec - 0.5 * float(getattr(self, "bar_thickness_m", 0.03))
                 bar_z_col = bar_top_vec.unsqueeze(1)  # (N, 1)
                 half_w = max(0.20, self.hurdle_width_m * 0.5)
-                torso_hit = (
-                    (torch.abs(robot_x - hx) <= 0.18)
-                    & (torch.abs(robot_y - hy) <= half_w)
-                    & ((robot_z + 0.055) > bar_bot_vec)
-                    & ((robot_z - 0.055) < bar_top_vec)
-                )
                 curr_fx_tmp = self.foot_pos[:, :, 0]
                 curr_fy_tmp = self.foot_pos[:, :, 1]
                 curr_fz_tmp = self.foot_pos[:, :, 2]
-                foot_hit = (
+
+                torso_hit_legacy = (
+                    (torch.abs(robot_x - hx) <= 0.24)
+                    & (torch.abs(robot_y - hy) <= half_w)
+                    & ((robot_z + 0.045) > bar_bot_vec)
+                    & ((robot_z - 0.045) < bar_top_vec)
+                )
+                foot_hit_legacy = (
                     (torch.abs(curr_fx_tmp - hx_col) <= 0.03)
                     & (torch.abs(curr_fy_tmp - hy) <= half_w)
                     & ((curr_fz_tmp + self.foot_radius) > bar_bot_vec.unsqueeze(1))
                     & ((curr_fz_tmp - self.foot_radius) < bar_top_vec.unsqueeze(1))
                 ).any(dim=1)
                 knocked_now = torch.zeros(self.num_envs, device=self.device, dtype=torch.bool)
-                contacted_now = torso_hit | foot_hit
-                high_bar_mask = bar_top_vec >= 0.26
-                suppress_jump = high_bar_mask & bool(getattr(self, "suppress_jump_shaping_on_high_bar", True))
+
+                if ah_v3 and head_pos is not None and back_pos is not None and center_top_z is not None:
+                    legacy_contact_now = torso_hit_legacy | foot_hit_legacy
+                    self.hurdle_legacy_contacted[:, h_idx] |= legacy_contact_now
+
+                    head_bar_hit = (
+                        (torch.abs(head_pos[:, 0] - hx) <= 0.075)
+                        & (torch.abs(head_pos[:, 1] - hy) <= half_w)
+                        & (self.head_top_z > bar_bot_vec)
+                        & ((head_pos[:, 2] - 0.08) < bar_top_vec)
+                    )
+                    back_bar_hit = (
+                        (torch.abs(back_pos[:, 0] - hx) <= 0.14)
+                        & (torch.abs(back_pos[:, 1] - hy) <= half_w)
+                        & (self.back_top_z > bar_bot_vec)
+                        & ((back_pos[:, 2] - 0.07) < bar_top_vec)
+                    )
+                    torso_bar_hit = (
+                        (torch.abs(robot_x - hx) <= 0.22)
+                        & (torch.abs(robot_y - hy) <= half_w)
+                        & (center_top_z > bar_bot_vec)
+                        & ((robot_z - 0.055) < bar_top_vec)
+                    )
+                    thigh_pos = 0.5 * (self.base_pos.unsqueeze(1) + self.foot_pos)
+                    thigh_bar_hit = (
+                        (torch.abs(thigh_pos[:, :, 0] - hx_col) <= 0.045)
+                        & (torch.abs(thigh_pos[:, :, 1] - hy) <= half_w)
+                        & ((thigh_pos[:, :, 2] + 0.03) > bar_bot_vec.unsqueeze(1))
+                        & ((thigh_pos[:, :, 2] - 0.03) < bar_top_vec.unsqueeze(1))
+                    ).any(dim=1)
+                    foot_bar_hit = (
+                        (torch.abs(curr_fx_tmp - hx_col) <= 0.035)
+                        & (torch.abs(curr_fy_tmp - hy) <= half_w)
+                        & ((curr_fz_tmp + self.foot_radius) > bar_bot_vec.unsqueeze(1))
+                        & ((curr_fz_tmp - self.foot_radius) < bar_top_vec.unsqueeze(1))
+                    ).any(dim=1)
+                    phys_bar_hit = head_bar_hit | back_bar_hit | torso_bar_hit | thigh_bar_hit | foot_bar_hit
+
+                    post_y = max(0.30, self.hurdle_width_m * 0.5)
+                    post_h = float(getattr(self, "adaptive_height_cfg", {}).get("post_height_m", 0.44))
+                    post_hit_body = (
+                        (torch.abs(robot_x - hx) <= 0.24)
+                        & (torch.abs(torch.abs(robot_y - hy) - post_y) <= 0.14)
+                        & (robot_z < post_h)
+                    )
+                    post_hit_foot = (
+                        (torch.abs(curr_fx_tmp - hx_col) <= 0.04)
+                        & (torch.abs(torch.abs(curr_fy_tmp - hy) - post_y) <= 0.05)
+                        & (curr_fz_tmp < post_h)
+                    ).any(dim=1)
+                    phys_post_hit = post_hit_body | post_hit_foot
+
+                    self.hurdle_physical_bar_contact[:, h_idx] |= phys_bar_hit
+                    self.hurdle_physical_post_contact[:, h_idx] |= phys_post_hit
+
+                    # Latch first_contact_link code: 1=head, 2=back_torso, 3=thigh_calf, 4=foot, 5=post
+                    no_link_yet = self.hurdle_first_contact_link[:, h_idx] == 0
+                    link_code = torch.zeros_like(self.hurdle_first_contact_link[:, h_idx])
+                    link_code = torch.where(phys_post_hit, torch.full_like(link_code, 5), link_code)
+                    link_code = torch.where(foot_bar_hit & (link_code == 0), torch.full_like(link_code, 4), link_code)
+                    link_code = torch.where(thigh_bar_hit & (link_code == 0), torch.full_like(link_code, 3), link_code)
+                    link_code = torch.where((back_bar_hit | torso_bar_hit) & (link_code == 0), torch.full_like(link_code, 2), link_code)
+                    link_code = torch.where(head_bar_hit, torch.full_like(link_code, 1), link_code)
+                    self.hurdle_first_contact_link[:, h_idx] = torch.where(
+                        no_link_yet & (link_code > 0),
+                        link_code,
+                        self.hurdle_first_contact_link[:, h_idx],
+                    )
+
+                    contacted_now = phys_bar_hit | phys_post_hit
+                    suppress_jump = None
+                else:
+                    contacted_now = torso_hit_legacy | foot_hit_legacy
+                    high_bar_mask = bar_top_vec >= 0.26
+                    suppress_jump = high_bar_mask & bool(getattr(self, "suppress_jump_shaping_on_high_bar", True))
             else:
                 bar_top_vec = None
                 bar_bot_vec = None
@@ -1084,17 +1251,47 @@ class HurdleEnv:
             # 4. Geometric pass: Stage 2C (over only) vs Stage 3A (over OR under limbo)
             all_feet_passed = self.hurdle_foot_passed[:, h_idx].all(dim=1)
             all_feet_clear_x = (curr_fx > (hx_col + self.foot_pass_margin_x_m)).all(dim=1)
+
+            # Stage 3A-v3: entry/cross velocity accumulation & autonomous route_quality_progress (anti-loitering)
+            if ah_v3 and bar_top_vec is not None and bar_bot_vec is not None and mono_dx is not None:
+                in_entry = active & (dx_to_hurdle >= 0.80) & (dx_to_hurdle <= 1.50)
+                self.hurdle_entry_vx_sum[:, h_idx] += torch.where(in_entry, vx, torch.zeros_like(vx))
+                self.hurdle_entry_vx_cnt[:, h_idx] += in_entry.long()
+                in_cross_zone = active & (torch.abs(dx_to_hurdle) <= 0.30)
+                self.hurdle_cross_vx_sum[:, h_idx] += torch.where(in_cross_zone, vx, torch.zeros_like(vx))
+                self.hurdle_cross_vx_cnt[:, h_idx] += in_cross_zone.long()
+
+                in_overlap = active & (torch.abs(robot_x - hx) <= 0.25)
+                self.hurdle_under_overlap_seen[:, h_idx] |= in_overlap & (self.body_top_z < bar_bot_vec)
+                self.hurdle_under_overlap_clean[:, h_idx] &= (~in_overlap) | (self.body_top_z < bar_bot_vec)
+
+                in_rqp = active & (dx_to_hurdle >= -0.30) & (dx_to_hurdle <= 1.50) & (mono_dx > 0.0)
+                if in_rqp.any():
+                    min_foot_bot = (self.foot_pos[:, :, 2] - self.foot_radius).amin(dim=1)
+                    q_over = torch.sigmoid((min_foot_bot - bar_top_vec - 0.015) / 0.025)
+                    q_under = torch.sigmoid((bar_bot_vec - self.body_top_z - 0.020) / 0.025)
+                    q_best = torch.maximum(q_over, q_under)
+                    self.newly_route_quality_progress += torch.where(
+                        in_rqp, q_best * (mono_dx / 1.50), torch.zeros_like(q_best)
+                    )
+
             if ah_on and bar_ctr_vec is not None and hasattr(self, "hurdle_cross_base_z"):
                 cross_bz = self.hurdle_cross_base_z[:, h_idx]
                 has_cross = self.hurdle_cross_recorded[:, h_idx] & torch.isfinite(cross_bz)
                 over_geom = active & all_feet_passed & all_feet_clear_x & ((~has_cross) | (cross_bz >= bar_ctr_vec))
-                under_geom = (
-                    active
-                    & has_cross
-                    & (cross_bz < bar_ctr_vec)
-                    & all_feet_clear_x
-                    & (robot_x > (hx + 0.10))
-                )
+                if ah_v3 and back_pos is not None:
+                    full_body_exited = (
+                        active & all_feet_clear_x & (back_pos[:, 0] > (hx + 0.05)) & (robot_x > (hx + 0.20))
+                    )
+                    under_geom = full_body_exited & has_cross & (cross_bz < bar_ctr_vec)
+                else:
+                    under_geom = (
+                        active
+                        & has_cross
+                        & (cross_bz < bar_ctr_vec)
+                        & all_feet_clear_x
+                        & (robot_x > (hx + 0.10))
+                    )
                 geom_pass_now = over_geom | under_geom
             else:
                 geom_pass_now = active & all_feet_passed & all_feet_clear_x
@@ -1160,17 +1357,47 @@ class HurdleEnv:
                     0.5 * posture_score + 0.5 * vel_score
                 )
 
-            # Stage 3A: classify over_clear vs under_clear (limbo) and award limbo_speed_bonus
+            # Stage 3A: classify over_clear vs under_clear (limbo) and award speed/recovery bonuses
             if ah_on and bar_ctr_vec is not None and hasattr(self, "hurdle_under_cleared"):
                 cross_bz = self.hurdle_cross_base_z[:, h_idx]
-                is_under_mode = self.hurdle_cross_recorded[:, h_idx] & torch.isfinite(cross_bz) & (cross_bz < bar_ctr_vec)
-                newly_under = newly_cleared & is_under_mode
-                newly_over = newly_cleared & (~is_under_mode)
-                self.hurdle_under_cleared[:, h_idx] |= newly_under
-                self.hurdle_over_cleared[:, h_idx] |= newly_over
-                if newly_under.any():
-                    limbo_spd = torch.clamp(self.hurdle_cross_vx[:, h_idx] / max(self.target_vx, 0.1), 0.0, 1.3)
-                    self.newly_limbo_speed_bonus += torch.where(newly_under, limbo_spd, torch.zeros_like(limbo_spd))
+                has_cross_clr = self.hurdle_cross_recorded[:, h_idx] & torch.isfinite(cross_bz)
+                is_under_mode = has_cross_clr & (cross_bz < bar_ctr_vec)
+                if ah_v3:
+                    is_over_mode = all_feet_passed & ((~has_cross_clr) | (cross_bz >= bar_ctr_vec))
+                    newly_under = newly_cleared & is_under_mode
+                    newly_over = newly_cleared & (~is_under_mode) & is_over_mode
+                    newly_indet = newly_cleared & (~newly_under) & (~newly_over)
+                    self.hurdle_under_cleared[:, h_idx] |= newly_under
+                    self.hurdle_over_cleared[:, h_idx] |= newly_over
+                    if hasattr(self, "hurdle_indeterminate_cleared"):
+                        self.hurdle_indeterminate_cleared[:, h_idx] |= newly_indet
+                    if newly_cleared.any():
+                        e_cnt = self.hurdle_entry_vx_cnt[:, h_idx]
+                        c_cnt = self.hurdle_cross_vx_cnt[:, h_idx]
+                        v_entry = torch.where(
+                            e_cnt > 0,
+                            self.hurdle_entry_vx_sum[:, h_idx] / torch.clamp(e_cnt.to(dtype=torch.float32), min=1.0),
+                            vx,
+                        )
+                        v_cross = torch.where(
+                            c_cnt > 0,
+                            self.hurdle_cross_vx_sum[:, h_idx] / torch.clamp(c_cnt.to(dtype=torch.float32), min=1.0),
+                            self.hurdle_cross_vx[:, h_idx],
+                        )
+                        psb = torch.minimum(
+                            torch.clamp(v_cross / max(self.target_vx, 0.1), 0.0, 1.0),
+                            torch.clamp((v_cross / torch.clamp(v_entry, min=0.50)) / 0.95, 0.0, 1.0),
+                        )
+                        self.newly_passage_speed_bonus += torch.where(newly_cleared, psb, torch.zeros_like(psb))
+                        self.newly_recovery_bonus += newly_cleared.to(dtype=torch.float32)
+                else:
+                    newly_under = newly_cleared & is_under_mode
+                    newly_over = newly_cleared & (~is_under_mode)
+                    self.hurdle_under_cleared[:, h_idx] |= newly_under
+                    self.hurdle_over_cleared[:, h_idx] |= newly_over
+                    if newly_under.any():
+                        limbo_spd = torch.clamp(self.hurdle_cross_vx[:, h_idx] / max(self.target_vx, 0.1), 0.0, 1.3)
+                        self.newly_limbo_speed_bonus += torch.where(newly_under, limbo_spd, torch.zeros_like(limbo_spd))
                 # Jump & verified airborne bonuses apply to over-bar clearances only
                 newly_jump_cleared = (
                     newly_over & self.hurdle_jump_flight_achieved[:, h_idx] & self.hurdle_jump_landed[:, h_idx]
@@ -1318,7 +1545,7 @@ class HurdleEnv:
     def _compute_next_hurdle_obs(self) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Observe the first unfinalized, non-failed hurdle: [rel_dx_norm, height_m, has_upcoming]."""
         out = torch.zeros((self.num_envs, 3), device=self.device, dtype=torch.float32)
-        has_active, target_hx = self._get_active_hurdle_targets()
+        has_active, target_hx, target_idx = self._get_active_hurdle_targets_with_idx()
         if self.num_hurdles == 0:
             out[:, 0] = 1.0
             return out, has_active, target_hx
@@ -1341,9 +1568,13 @@ class HurdleEnv:
             torch.clamp(rel_dx / 10.0, -0.2, 1.0),
             torch.ones_like(rel_dx),
         )
+        if bool(getattr(self, "adaptive_height_enabled", False)) and hasattr(self, "hurdle_bar_top_z"):
+            target_h_vec = self.hurdle_bar_top_z.gather(1, target_idx.unsqueeze(1)).squeeze(1)
+        else:
+            target_h_vec = torch.full_like(rel_dx, self.track.hurdle_height_m)
         next_h = torch.where(
             has_active,
-            torch.full_like(rel_dx, self.track.hurdle_height_m),
+            target_h_vec,
             torch.zeros_like(rel_dx),
         )
         out[:, 0] = dx_norm
@@ -1374,7 +1605,11 @@ class HurdleEnv:
             hurdle_obs,
         ]
         if self.num_obs >= 68:
-            bar_z = float(self.track.hurdle_height_m)
+            if bool(getattr(self, "adaptive_height_enabled", False)) and self.num_hurdles > 0 and hasattr(self, "hurdle_bar_top_z"):
+                _, _, _tidx68 = self._get_active_hurdle_targets_with_idx()
+                bar_z_obs: Any = self.hurdle_bar_top_z.gather(1, _tidx68.unsqueeze(1))
+            else:
+                bar_z_obs = float(self.track.hurdle_height_m)
             rel_dx = target_hx - self.base_pos[:, 0]
             near_dx = torch.where(has_active, torch.clamp(rel_dx / 1.0, -1.0, 1.0), torch.zeros_like(rel_dx)).unsqueeze(1)
             base_vz = self.world_lin_vel[:, 2:3] / 2.0
@@ -1386,7 +1621,7 @@ class HurdleEnv:
             )
             foot_clear_margin = torch.where(
                 has_active.unsqueeze(1),
-                torch.clamp((self.foot_pos[:, :, 2] - self.foot_radius - bar_z) / 0.15, -1.0, 1.0),
+                torch.clamp((self.foot_pos[:, :, 2] - self.foot_radius - bar_z_obs) / 0.15, -1.0, 1.0),
                 torch.zeros((self.num_envs, 4), device=self.device, dtype=torch.float32),
             )
             foot_contact = self.foot_in_contact.to(dtype=torch.float32)
@@ -1491,7 +1726,74 @@ class HurdleEnv:
                 [target_bar_top_z_norm, target_bar_bottom_z_norm, next_bar_top_z_norm, target_bar_type_norm]
             )
 
+        if self.num_obs == 92:
+            if self.num_hurdles > 0 and hasattr(self, "hurdle_bar_top_z"):
+                t_top = self.hurdle_bar_top_z.gather(1, target_idx.unsqueeze(1)).squeeze(1)
+                t_bot = self.hurdle_bar_bottom_z.gather(1, target_idx.unsqueeze(1)).squeeze(1)
+                n_top = self.hurdle_bar_top_z.gather(1, next_idx.unsqueeze(1)).squeeze(1)
+                cur_bar_top_norm = torch.where(
+                    has_act_idx, torch.clamp((t_top - 0.20) / 0.15, -1.5, 1.5), torch.zeros_like(t_top)
+                ).unsqueeze(1)
+                nxt_bar_top_norm = torch.where(
+                    has_next, torch.clamp((n_top - 0.20) / 0.15, -1.5, 1.5), torch.zeros_like(n_top)
+                ).unsqueeze(1)
+                head_m_norm = torch.where(
+                    has_act_idx, torch.clamp((t_bot - self.head_top_z) / 0.20, -1.5, 1.5), torch.zeros_like(t_bot)
+                ).unsqueeze(1)
+                back_m_norm = torch.where(
+                    has_act_idx, torch.clamp((t_bot - self.back_top_z) / 0.20, -1.5, 1.5), torch.zeros_like(t_bot)
+                ).unsqueeze(1)
+                env_m_norm = torch.where(
+                    has_act_idx, torch.clamp((t_bot - self.body_top_z) / 0.20, -1.5, 1.5), torch.zeros_like(t_bot)
+                ).unsqueeze(1)
+                pred_m_norm = torch.where(
+                    has_act_idx,
+                    torch.clamp((t_bot - (self.body_top_z + 0.08 * self.body_top_vz)) / 0.20, -1.5, 1.5),
+                    torch.zeros_like(t_bot),
+                ).unsqueeze(1)
+                body_vz_norm = torch.clamp(self.body_top_vz / 2.0, -1.5, 1.5).unsqueeze(1)
+                nxt_h_chg_norm = torch.where(
+                    has_next, torch.clamp((n_top - t_top) / 0.30, -1.5, 1.5), torch.zeros_like(t_top)
+                ).unsqueeze(1)
+            else:
+                z1 = torch.zeros((self.num_envs, 1), device=self.device, dtype=torch.float32)
+                cur_bar_top_norm = z1
+                nxt_bar_top_norm = z1
+                head_m_norm = z1
+                back_m_norm = z1
+                env_m_norm = z1
+                pred_m_norm = z1
+                body_vz_norm = z1
+                nxt_h_chg_norm = z1
+            obs_parts.extend(
+                [
+                    cur_bar_top_norm,
+                    nxt_bar_top_norm,
+                    head_m_norm,
+                    back_m_norm,
+                    env_m_norm,
+                    pred_m_norm,
+                    body_vz_norm,
+                    nxt_h_chg_norm,
+                ]
+            )
+
         self.obs_buf = torch.cat(obs_parts, dim=-1)
+        if self.num_obs == 92:
+            # Build 84-dim parent observation with reference height 0.10m for frozen Stage 2C parent actor
+            parent_obs_84 = self.obs_buf[:, :84].clone()
+            ref_h = float(getattr(self, "adaptive_height_cfg", {}).get("parent_ref_height_m", 0.10))
+            if self.num_hurdles > 0 and hasattr(self, "hurdle_bar_top_z"):
+                t_top_p = self.hurdle_bar_top_z.gather(1, target_idx.unsqueeze(1)).squeeze(1)
+                parent_obs_84[:, 51] = torch.where(
+                    has_active, torch.full_like(t_top_p, ref_h), torch.zeros_like(t_top_p)
+                )
+                parent_obs_84[:, 60:64] = torch.where(
+                    has_active.unsqueeze(1),
+                    torch.clamp((self.foot_pos[:, :, 2] - self.foot_radius - ref_h) / 0.15, -1.0, 1.0),
+                    torch.zeros((self.num_envs, 4), device=self.device, dtype=torch.float32),
+                )
+            self.extras.setdefault("observations", {})["parent_obs"] = parent_obs_84
 
     def sample_adaptive_bar_heights(self, n_reset: int) -> torch.Tensor:
         """Sample per-env, per-hurdle bar top heights in [min, max] -> (n_reset, num_hurdles)."""
@@ -1501,6 +1803,26 @@ class HurdleEnv:
             return torch.tensor(fixed_h, device=self.device, dtype=torch.float32).unsqueeze(0).repeat(n_reset, 1)
 
         cfg = getattr(self, "adaptive_height_cfg", {}) or {}
+        scenarios = cfg.get("scenario_sampling", None)
+        if scenarios and isinstance(scenarios, list):
+            probs = [float(s.get("prob", 0.0)) for s in scenarios]
+            p_sum = sum(probs)
+            if p_sum > 0.0:
+                cdf = torch.cumsum(torch.tensor([p / p_sum for p in probs], device=self.device, dtype=torch.float32), dim=0)
+                u = torch.rand((n_reset,), device=self.device, dtype=torch.float32)
+                out = torch.zeros((n_reset, H), device=self.device, dtype=torch.float32)
+                assigned = torch.zeros((n_reset,), device=self.device, dtype=torch.bool)
+                for idx_s, s in enumerate(scenarios):
+                    heights_list = [float(v) for v in s.get("heights_m", [0.10] * H)]
+                    if len(heights_list) == 1 and H > 1:
+                        heights_list = heights_list * H
+                    h_vec = torch.tensor(heights_list[:H], device=self.device, dtype=torch.float32).unsqueeze(0)
+                    mask = (~assigned) & (u <= cdf[idx_s]) if idx_s < len(scenarios) - 1 else (~assigned)
+                    if mask.any():
+                        out = torch.where(mask.unsqueeze(1), h_vec.expand(n_reset, H), out)
+                        assigned |= mask
+                return out
+
         low_lo, low_hi = [float(x) for x in cfg.get("low_range_m", [0.08, 0.14])]
         mid_lo, mid_hi = [float(x) for x in cfg.get("mid_range_m", [0.15, 0.25])]
         high_lo, high_hi = [float(x) for x in cfg.get("high_range_m", [0.26, 0.36])]
@@ -1624,10 +1946,32 @@ class HurdleEnv:
             entity.set_pos(h_pos, zero_velocity=True, envs_idx=envs_idx)
             entity.set_quat(h_quat, zero_velocity=True, envs_idx=envs_idx)
 
+            # Stage 3A-v3: sync side posts X position with crossbar hx_env
+            post_ents = getattr(self.track, "hurdle_post_entities", [])
+            if getattr(self, "adaptive_height_enabled", False) and len(post_ents) >= 2 * (h_idx + 1):
+                post_y = max(0.30, self.hurdle_width_m * 0.5)
+                post_h = float(getattr(self, "adaptive_height_cfg", {}).get("post_height_m", 0.44))
+                for p_i, sign in enumerate((-1.0, 1.0)):
+                    p_pos = torch.zeros((n_reset, 3), device=self.device, dtype=torch.float32)
+                    p_pos[:, 0] = hx_env
+                    p_pos[:, 1] = hy + sign * post_y
+                    p_pos[:, 2] = post_h * 0.5
+                    post_ents[2 * h_idx + p_i].set_pos(p_pos, zero_velocity=True, envs_idx=envs_idx)
+                    post_ents[2 * h_idx + p_i].set_quat(h_quat, zero_velocity=True, envs_idx=envs_idx)
+
         self.base_pos[envs_idx] = reset_pos
         self.last_base_pos_x[envs_idx] = reset_pos[:, 0]
         if hasattr(self, "last_base_pos_z"):
             self.last_base_pos_z[envs_idx] = reset_pos[:, 2]
+        if hasattr(self, "body_top_z"):
+            init_top_z = reset_pos[:, 2] + 0.08
+            self.body_top_z[envs_idx] = init_top_z
+            self.prev_body_top_z[envs_idx] = init_top_z
+            self.body_top_vz[envs_idx] = 0.0
+            self.head_top_z[envs_idx] = init_top_z
+            self.back_top_z[envs_idx] = reset_pos[:, 2] + 0.07
+            self.ep_max_x[envs_idx] = reset_pos[:, 0]
+            self.last_terminal_reason[envs_idx] = 0
         self.pos_x_history[envs_idx] = reset_pos[:, 0:1]
         self.base_quat[envs_idx] = reset_quat
         self.base_roll[envs_idx] = 0.0
@@ -1698,6 +2042,18 @@ class HurdleEnv:
                 self.hurdle_under_cleared[envs_idx] = False
                 self.hurdle_cross_base_z[envs_idx] = float("nan")
                 self.hurdle_cross_vx[envs_idx] = 0.0
+            if hasattr(self, "hurdle_indeterminate_cleared"):
+                self.hurdle_indeterminate_cleared[envs_idx] = False
+                self.hurdle_physical_bar_contact[envs_idx] = False
+                self.hurdle_physical_post_contact[envs_idx] = False
+                self.hurdle_legacy_contacted[envs_idx] = False
+                self.hurdle_first_contact_link[envs_idx] = 0
+                self.hurdle_entry_vx_sum[envs_idx] = 0.0
+                self.hurdle_entry_vx_cnt[envs_idx] = 0
+                self.hurdle_cross_vx_sum[envs_idx] = 0.0
+                self.hurdle_cross_vx_cnt[envs_idx] = 0
+                self.hurdle_under_overlap_seen[envs_idx] = False
+                self.hurdle_under_overlap_clean[envs_idx] = True
             self.hurdle_jump_flight_achieved[envs_idx] = False
             self.hurdle_jump_landed[envs_idx] = False
             self.hurdle_cycle_airborne_crossed[envs_idx] = False
@@ -1728,6 +2084,10 @@ class HurdleEnv:
         self.newly_safe_airborne_quality[envs_idx] = 0.0
         if hasattr(self, "newly_limbo_speed_bonus"):
             self.newly_limbo_speed_bonus[envs_idx] = 0.0
+        if hasattr(self, "newly_route_quality_progress"):
+            self.newly_route_quality_progress[envs_idx] = 0.0
+            self.newly_passage_speed_bonus[envs_idx] = 0.0
+            self.newly_recovery_bonus[envs_idx] = 0.0
         self.newly_foot_clearance_score[envs_idx] = 0.0
         self.newly_foot_worst_margin_score[envs_idx] = 0.0
         self.step_foot_approach_score[envs_idx] = 0.0
@@ -1852,6 +2212,44 @@ class HurdleEnv:
         self.fell_buf[:] = self.physical_fall_buf | self.out_of_lane_buf
         self.time_out_buf[:] = time_out
         self.reset_buf[:] = reset_buf
+
+        # Exclusive terminal reason assignment (codes 1..11 matching TERMINAL_REASON_NAMES)
+        if hasattr(self, "last_terminal_reason"):
+            term_code = torch.zeros(self.num_envs, device=self.device, dtype=torch.long)
+            if self.num_hurdles > 0:
+                hf = self.hurdle_fail_term_buf
+                post_c = (
+                    self.hurdle_physical_post_contact.any(dim=1)
+                    if hasattr(self, "hurdle_physical_post_contact")
+                    else torch.zeros_like(hf)
+                )
+                bar_c = (
+                    self.hurdle_physical_bar_contact.any(dim=1)
+                    if hasattr(self, "hurdle_physical_bar_contact")
+                    else torch.zeros_like(hf)
+                ) | self.hurdle_contacted.any(dim=1) | self.hurdle_knocked.any(dim=1)
+                byp_c = self.hurdle_bypassed.any(dim=1)
+                mis_c = self.hurdle_missed.any(dim=1)
+            else:
+                hf = torch.zeros(self.num_envs, device=self.device, dtype=torch.bool)
+                post_c = hf
+                bar_c = hf
+                byp_c = hf
+                mis_c = hf
+
+            # Assign in reverse priority order so higher-priority reasons overwrite lower
+            term_code = torch.where(reset_buf, torch.full_like(term_code, 11), term_code)  # other
+            term_code = torch.where(time_out, torch.full_like(term_code, 7), term_code)  # timeout
+            term_code = torch.where(newly_finished, torch.full_like(term_code, 1), term_code)  # goal
+            term_code = torch.where(self.stalled_buf, torch.full_like(term_code, 6), term_code)  # stall
+            term_code = torch.where(self.invalid_finish_buf, torch.full_like(term_code, 9), term_code)  # invalid_finish
+            term_code = torch.where(hf & mis_c, torch.full_like(term_code, 8), term_code)  # missed_crossing
+            term_code = torch.where(hf & byp_c, torch.full_like(term_code, 5), term_code)  # bypass
+            term_code = torch.where(hf & bar_c, torch.full_like(term_code, 3), term_code)  # bar_contact
+            term_code = torch.where(hf & post_c, torch.full_like(term_code, 4), term_code)  # post_contact
+            term_code = torch.where(self.out_of_lane_buf, torch.full_like(term_code, 10), term_code)  # out_of_lane
+            term_code = torch.where(self.physical_fall_buf, torch.full_like(term_code, 2), term_code)  # physical_fall
+            self.last_terminal_reason[:] = torch.where(reset_buf, term_code, self.last_terminal_reason)
 
         # Compute modular rewards (with phase-relaxed continuous penalties during jumps)
         self.rew_buf[:], term_values = compute_rewards(self, self.reward_weights)

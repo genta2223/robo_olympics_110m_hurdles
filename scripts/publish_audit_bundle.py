@@ -319,6 +319,9 @@ def collect_run_artifacts(
         ("v7e_run_metadata_summary.json", "stage2c_v7e_run_metadata_summary.json"),
         ("stage3a_height_sweep.json", "diagnose_stage3a_height_sweep.json"),
         ("stage3a_transfer_equivalence.json", "stage3a_transfer_equivalence.json"),
+        ("stage3a_v3_p0.json", "diagnose_stage3a_v3_p0.json"),
+        ("stage3a_v3_p1.json", "diagnose_stage3a_v3_p1.json"),
+        ("stage3a_v3_transfer_equivalence.json", "stage3a_v3_transfer_equivalence.json"),
     ]:
         hit = _find_first([(run_subdir, src_fname), (inbox_dir, src_fname), (repo_audit_dir, src_fname)])
         if hit:
@@ -388,6 +391,9 @@ def update_main_json_logs(
         "v7e_run_metadata_summary.json": "stage2c_v7e_run_metadata_summary.json",
         "stage3a_height_sweep.json": "diagnose_stage3a_height_sweep.json",
         "stage3a_transfer_equivalence.json": "stage3a_transfer_equivalence.json",
+        "stage3a_v3_p0.json": "diagnose_stage3a_v3_p0.json",
+        "stage3a_v3_p1.json": "diagnose_stage3a_v3_p1.json",
+        "stage3a_v3_transfer_equivalence.json": "stage3a_v3_transfer_equivalence.json",
     }
     for key, dest_fname in mapping.items():
         if key not in artifacts:
