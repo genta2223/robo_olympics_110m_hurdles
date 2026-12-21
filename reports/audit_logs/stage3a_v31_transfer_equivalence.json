@@ -1,0 +1,17 @@
+{
+  "teacher_checkpoint": "model_3450.pt",
+  "teacher_sha256": "3bcf33e765829f9a6dc6668616656b5b35748e8204309a1c5dc70efd968f959b",
+  "adapter_sole_z_mode": "absolute_unclipped",
+  "adapter_residual_scale": 1.0,
+  "gate_enabled": true,
+  "initial_gate_mean": 0.5,
+  "max_abs_actor_diff": 0.0,
+  "actor_equivalent_1e_6": true,
+  "teacher_frozen": true,
+  "teacher_trainable_params": 0,
+  "trainable_param_count": 356250,
+  "frozen_teacher_param_count": 545317,
+  "optimizer_state_count": 0,
+  "run_id": "stage3a_v31_a4_gated_20261221_135538",
+  "loaded_mode": "frozen_residual_teacher"
+}
