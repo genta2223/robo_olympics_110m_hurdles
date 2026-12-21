@@ -1668,6 +1668,101 @@ class TestHurdleClearance(unittest.TestCase):
         exp_c1["train"]["resume_action_std"] = c1["train"]["resume_action_std"]
         self.assertEqual(exp_c1, c1)
 
+    def test_43_expected_parent_sha256_verification(self) -> None:
+        """verify_expected_parent_sha256 passes on exact match and raises RuntimeError on mismatch or missing file."""
+        import hashlib
+        import tempfile
+        from scripts.train import verify_expected_parent_sha256
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            p = os.path.join(tmp, "dummy_parent.pt")
+            payload = b"robo_olympics_p1_checkpoint_payload"
+            with open(p, "wb") as f:
+                f.write(payload)
+            expected = hashlib.sha256(payload).hexdigest()
+
+            # Exact match passes (case-insensitive)
+            self.assertEqual(verify_expected_parent_sha256(p, expected), expected)
+            self.assertEqual(verify_expected_parent_sha256(p, expected.upper()), expected)
+            # No expected hash skips guard
+            self.assertEqual(verify_expected_parent_sha256(p, None), expected)
+
+            # Mismatch raises RuntimeError
+            with self.assertRaises(RuntimeError):
+                verify_expected_parent_sha256(p, "0" * 64)
+
+            # Missing file when expected hash is set raises RuntimeError
+            with self.assertRaises(RuntimeError):
+                verify_expected_parent_sha256(os.path.join(tmp, "missing.pt"), expected)
+
+    def test_44_chain_retention_metrics_and_zero_denominator(self) -> None:
+        """compute_chain_retention_metrics computes exact chain rates/retentions and returns None on zero denominators."""
+        from scripts.diagnose_v7_d_suite import compute_chain_retention_metrics
+
+        # 5 trials:
+        # 0: 111 & finished
+        # 1: 111 & NOT finished
+        # 2: 110 & NOT finished
+        # 3: 100 & NOT finished
+        # 4: 011 & finished (H1 not verified -> excluded from chain12/chain123)
+        ver = torch.tensor(
+            [
+                [True, True, True],
+                [True, True, True],
+                [True, True, False],
+                [True, False, False],
+                [False, True, True],
+            ],
+            dtype=torch.bool,
+        )
+        fin = torch.tensor([True, False, False, False, True], dtype=torch.bool)
+        m = compute_chain_retention_metrics(ver, fin)
+        self.assertEqual(m["h1_verified_count"], 4)
+        self.assertEqual(m["chain12_verified_count"], 3)
+        self.assertEqual(m["chain123_verified_count"], 2)
+        self.assertEqual(m["chain123_finished_count"], 1)
+        self.assertAlmostEqual(m["chain12_verified_rate"], 0.6, places=4)
+        self.assertAlmostEqual(m["chain123_verified_rate"], 0.4, places=4)
+        self.assertAlmostEqual(m["verified_chain_retention_12"], 0.75, places=4)
+        self.assertAlmostEqual(m["verified_chain_retention_23"], 0.6667, places=4)
+        self.assertAlmostEqual(m["verified_chain_finish_retention"], 0.5, places=4)
+
+        # Zero denominator case (no H1 verified) -> retention fields are None
+        ver_zero = torch.zeros((4, 3), dtype=torch.bool)
+        fin_zero = torch.zeros((4,), dtype=torch.bool)
+        m0 = compute_chain_retention_metrics(ver_zero, fin_zero)
+        self.assertEqual(m0["chain12_verified_rate"], 0.0)
+        self.assertEqual(m0["chain123_verified_rate"], 0.0)
+        self.assertIsNone(m0["verified_chain_retention_12"])
+        self.assertIsNone(m0["verified_chain_retention_23"])
+        self.assertIsNone(m0["verified_chain_finish_retention"])
+
+    def test_45_v7d0_v7d1_yaml_exact_diff(self) -> None:
+        """V7-D0 and V7-D1 pin P1 SHA-256, preserve std=0.25/78-dim, and differ ONLY in stage & verified_airborne_clearance."""
+        import copy
+        import yaml
+
+        p1_sha = "5f50a554593675a6a5825470f1811d96a23aa6a09ec4568bf29b0ba60221a2ec"
+        with open(os.path.join(REPO_ROOT, "configs/stage2c_v7d0_explicit_p1_control_0100.yaml"), encoding="utf-8") as f:
+            d0 = yaml.safe_load(f)
+        with open(os.path.join(REPO_ROOT, "configs/stage2c_v7d1_explicit_p1_protect_0100.yaml"), encoding="utf-8") as f:
+            d1 = yaml.safe_load(f)
+
+        self.assertEqual(d0["observations"]["num_obs"], 78)
+        self.assertEqual(d0["observations"]["hurdle_target_switch"], "geometric_pass")
+        self.assertEqual(d0["train"]["expected_parent_sha256"], p1_sha)
+        self.assertEqual(d1["train"]["expected_parent_sha256"], p1_sha)
+        self.assertEqual(d0["train"]["resume_action_std"]["target_mean"], 0.25)
+        self.assertEqual(d0["reward_weights"]["jump_clearance_bonus"], 3.0)
+        self.assertEqual(d0["reward_weights"]["verified_airborne_clearance"], 0.25)
+        self.assertEqual(d0["reward_weights"]["safe_airborne_quality"], 0.0)
+        self.assertEqual(d1["reward_weights"]["verified_airborne_clearance"], 1.50)
+
+        exp_d1 = copy.deepcopy(d0)
+        exp_d1["stage"] = "stage2c_v7d1_explicit_p1_protect_0100"
+        exp_d1["reward_weights"]["verified_airborne_clearance"] = 1.50
+        self.assertEqual(exp_d1, d1)
+
 
 if __name__ == "__main__":
     unittest.main()

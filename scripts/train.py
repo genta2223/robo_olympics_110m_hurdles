@@ -114,6 +114,24 @@ def _sha256_file(path: str) -> Optional[str]:
     return h.hexdigest()
 
 
+def verify_expected_parent_sha256(ckpt_path: Optional[str], expected_sha256: Optional[str]) -> Optional[str]:
+    """Verify parent checkpoint SHA-256 before loading; raise RuntimeError on mismatch or missing file."""
+    actual = _sha256_file(ckpt_path) if ckpt_path else None
+    if expected_sha256 is None or str(expected_sha256).strip() == "":
+        return actual
+    expected_norm = str(expected_sha256).strip().lower()
+    if not ckpt_path or actual is None:
+        raise RuntimeError(
+            f"Parent checkpoint required by expected_parent_sha256={expected_norm}, but file not found: {ckpt_path}"
+        )
+    if actual.lower() != expected_norm:
+        raise RuntimeError(
+            f"Parent checkpoint SHA-256 mismatch for {ckpt_path}: "
+            f"expected={expected_norm}, actual={actual}"
+        )
+    return actual
+
+
 def rescale_policy_std(
     policy: Any,
     target_mean: float = 0.25,
@@ -640,6 +658,12 @@ def main() -> None:
     train_reset_optimizer = bool(args.reset_optimizer or train_section.get("reset_optimizer_state", False))
     train_physical_prefill = dict(train_section.get("physical_prefill", {}))
     train_resume_action_std = dict(train_section.get("resume_action_std", {}))
+    train_expected_parent_sha256 = train_section.get("expected_parent_sha256")
+
+    # Fail-fast SHA-256 guard BEFORE Genesis init or checkpoint load
+    verified_parent_sha256 = verify_expected_parent_sha256(args.resume, train_expected_parent_sha256)
+    if train_expected_parent_sha256 and verified_parent_sha256:
+        print(f"[train] Verified parent checkpoint SHA-256: {verified_parent_sha256}")
 
     backend = gs.gpu if device.startswith("cuda") and torch.cuda.is_available() else gs.cpu
     gs.init(backend=backend, logging_level="warning")
@@ -679,7 +703,7 @@ def main() -> None:
 
     if args.resume:
         parent_checkpoint = args.resume
-        parent_checkpoint_sha256 = _sha256_file(args.resume)
+        parent_checkpoint_sha256 = verify_expected_parent_sha256(args.resume, train_expected_parent_sha256)
         print(f"[train] Resuming from checkpoint: {args.resume} (reset_optimizer={train_reset_optimizer})")
         # Steps 1-3: load checkpoint -> restore Actor/Critic -> clear Adam optimizer state if enabled
         expanded, transfer_report = load_checkpoint_with_obs_expansion(
@@ -763,6 +787,7 @@ def main() -> None:
         "stage": stage,
         "parent_checkpoint": parent_checkpoint,
         "parent_checkpoint_sha256": parent_checkpoint_sha256,
+        "expected_parent_sha256": train_expected_parent_sha256,
         "config_path": args.config,
         "train_randomize_reset": train_randomize_reset,
         "train_use_position_mixture": train_use_position_mixture,
@@ -813,8 +838,14 @@ def main() -> None:
             f"(iter={runner.best_clean_iteration}, clean_clear_rate={runner.best_clean_clear_rate:.3f})"
         )
 
+    final_std = float(get_action_noise_std(runner))
+    run_meta["final_action_noise_std"] = round(final_std, 6)
+    with open(os.path.join(output_dir, "run_metadata.json"), "w", encoding="utf-8", newline="\n") as f:
+        json.dump(run_meta, f, indent=2)
+        f.write("\n")
+
     print(f"[train] Finished. Latest checkpoint: {latest}")
-    print(f"[train] Final action_noise_std: {get_action_noise_std(runner):.4f}")
+    print(f"[train] Final action_noise_std: {final_std:.4f}")
     print(f"[train] Training history saved to: {history_path}")
 
 
