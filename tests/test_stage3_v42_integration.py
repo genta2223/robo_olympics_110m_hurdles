@@ -327,6 +327,13 @@ class TestStage3V42Integration(unittest.TestCase):
             update_main_json_logs(fake_repo, run_id, arts, remote="origin", dry_run=True)
             self.assertEqual(os.listdir(os.path.join(fake_repo, "reports", "audit_logs")), [])
 
+    def test_4_diagnose_v42_no_undefined_limbo_policies_and_single042_callable(self) -> None:
+        src_path = os.path.join(REPO_ROOT, "scripts", "diagnose_stage3_v42.py")
+        with open(src_path, "r", encoding="utf-8") as f:
+            src = f.read()
+        self.assertNotIn("limbo_policies", src)
+        self.assertIn("_record_single_042_video(cfg, best_limbo_fn,", src)
+
 
 if __name__ == "__main__":
     unittest.main()

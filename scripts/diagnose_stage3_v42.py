@@ -661,7 +661,7 @@ def main() -> None:
     del single_env
     del mixed_env
     video_meta = _record_mixed3_video(cfg, router_best, args.l3q_run_dir, args.run_id, device)
-    video_042_meta = _record_single_042_video(cfg, limbo_policies[best_name], args.l3q_run_dir, args.run_id, device)
+    video_042_meta = _record_single_042_video(cfg, best_limbo_fn, args.l3q_run_dir, args.run_id, device)
 
     l3_report["recording_status"] = "complete"
     l3_report["video_metadata"] = video_meta
