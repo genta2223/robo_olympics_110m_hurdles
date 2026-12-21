@@ -327,6 +327,24 @@ def collect_run_artifacts(
         if hit:
             found[tgt_name] = hit
 
+    # Stage 3A-v3 strict whitelist (7 collected files + manifest.json = 8 required files)
+    if run_id.startswith("stage3a_v3"):
+        v3_required = (
+            "summary.json",
+            "stage3a_v3_p0.json",
+            "stage3a_v3_p1.json",
+            "stage3a_v3_transfer_equivalence.json",
+            "learning_curve.png",
+            "keyframes.png",
+            "eval.mp4",
+        )
+        missing = [k for k in v3_required if k not in found]
+        if missing:
+            raise FileNotFoundError(
+                f"Stage 3A-v3 bundle missing required artifact(s) for {run_id}: {missing}"
+            )
+        found = {k: found[k] for k in v3_required}
+
     return found
 
 
@@ -400,7 +418,7 @@ def update_main_json_logs(
             continue
         src_path, _ = artifacts[key]
         dest_path = os.path.join(audit_dir, dest_fname)
-        if os.path.abspath(src_path) != os.path.abspath(dest_path):
+        if not dry_run and os.path.abspath(src_path) != os.path.abspath(dest_path):
             shutil.copy2(src_path, dest_path)
         copied_relpaths.append(f"reports/audit_logs/{dest_fname}")
 

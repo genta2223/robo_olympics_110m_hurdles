@@ -1,5 +1,5 @@
 # Stage 3A-v3 Phase V3-P1: Single-Hurdle High-Speed Limbo (92-dim Residual PPO)
-# Parent: Stage 2C V7-E1 (model_3409.pt, 84-dim, permanently frozen)
+# Parent: Stage 2C V7-E1 (model_3409.pt, 84-dim, permanently frozen, PD 25/0.6, action_scale 0.25)
 # Goal: Master high-speed contactless limbo under 0.38-0.42m bars while preserving 0.10m over-jump
 
 stage: "stage3a_v3_p1_single_limbo"
@@ -33,19 +33,29 @@ residual_policy:
   residual_scale: 0.50
   parent_ref_height_m: 0.10
 
+curriculum:
+  stages: []
+
 env:
   num_envs: 1024
   dt: 0.02
   substeps: 2
   episode_length_s: 12.0
   clip_actions: 10.0
-  action_scale: 0.35
-  kp: 35.0
-  kv: 0.8
+  action_scale: 0.25
+  kp: 25.0
+  kv: 0.60
   target_vx: 1.50
-  lane_half_width_m: 0.85
-  out_of_lane_steps: 10
-  foot_radius_m: 0.02
+  tracking_velocity_width: 0.75
+  jump_tracking_velocity_width: 1.1
+  base_height_target: 0.32
+  start_x: -0.45
+  termination_roll_deg: 45.0
+  termination_pitch_deg: 50.0
+  termination_base_height: 0.10
+  out_of_lane_grace_s: 0.20
+  foot_radius: 0.022
+  foot_contact_height_thresh: 0.035
   min_foot_clearance_m: 0.015
   target_foot_clearance_m: 0.035
   clearance_sigmoid_width_m: 0.015
@@ -91,10 +101,6 @@ env:
         prob: 0.10
       - heights_m: [0.10]
         prob: 0.20
-  termination:
-    roll_deg: 55.0
-    pitch_deg: 55.0
-    base_height_m: 0.10
 
 observations:
   num_obs: 92
@@ -102,7 +108,7 @@ observations:
 
 track:
   length_m: 12.0
-  lane_width_m: 1.8
+  lane_width_m: 1.80
   hurdle_positions: [5.0]
   hurdle_height_m: 0.10
   hurdle_width_m: 1.4
@@ -170,6 +176,7 @@ ppo:
   init_noise_std: 0.5
   min_noise_std: 0.10
   max_noise_std: 0.45
+  policy_hidden_dims: [512, 256, 128]
   actor_hidden_dims: [512, 256, 128]
   critic_hidden_dims: [512, 256, 128]
   activation: "elu"
@@ -177,12 +184,11 @@ ppo:
 eval:
   num_eval_episodes: 100
   randomize_reset: true
-  init_y_range_m: 0.15
-  init_yaw_deg: 10.0
-  init_dof_noise_rad: 0.05
+  eval_init_y_range: 0.10
+  eval_init_yaw_deg: 5.0
+  eval_init_dof_noise: 0.02
   video_fps: 50
-  video_width: 960
-  video_height: 540
-  record_max_steps: 450
+  camera_res: [640, 480]
+  record_max_steps: 605
   camera_offset: [-0.8, -3.0, 1.3]
   camera_lookat_offset: [0.5, 0.0, 0.25]

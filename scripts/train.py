@@ -436,21 +436,23 @@ def install_residual_actor_critic(
             "parent_obs_dim": parent_obs_dim,
         }
     else:
-        load_info = residual_ac.load_parent_checkpoint(ckpt_path, device=device)
-        equiv = residual_ac.verify_zero_init_equivalence(device=device)
+        equiv = residual_ac.load_parent_checkpoint(ckpt_path, device=device)
+        parent_sha = equiv.get("parent_checkpoint_sha256") or _sha256_file(ckpt_path)
+        if not parent_sha:
+            raise RuntimeError(f"Failed to compute parent_checkpoint_sha256 for {ckpt_path}")
         equiv_report = {
+            **equiv,
             "parent_checkpoint": os.path.basename(ckpt_path),
-            "parent_checkpoint_sha256": _sha256_file(ckpt_path),
+            "parent_checkpoint_sha256": parent_sha,
             "loaded_mode": "frozen_parent_zero_init_residual",
             "parent_obs_dim": parent_obs_dim,
             "dst_obs_dim": int(env.num_obs),
             "residual_scale": residual_scale,
             "parent_ref_height_m": parent_ref_h,
-            **load_info,
-            **equiv,
         }
-        if not equiv["actor_equivalent_1e_6"] or not equiv["parent_frozen"]:
+        if not equiv["actor_equivalent_1e_6"] or not equiv.get("parent_obs_recon_equivalent_1e_6", True) or not equiv["parent_frozen"]:
             raise RuntimeError(f"Residual zero-init equivalence check failed: {equiv_report}")
+        assert equiv_report["parent_checkpoint_sha256"], "parent_checkpoint_sha256 must be non-empty"
 
     # Swap policy onto runner.alg
     if hasattr(runner.alg, "actor_critic"):
@@ -815,6 +817,13 @@ def main() -> None:
     train_physical_prefill = dict(train_section.get("physical_prefill", {}))
     train_resume_action_std = dict(train_section.get("resume_action_std", {}))
     train_expected_parent_sha256 = train_section.get("expected_parent_sha256")
+
+    # Fail-fast reward_weights registry validation BEFORE Genesis init
+    from envs.reward_functions import REWARD_REGISTRY
+
+    unknown_rewards = [k for k in (cfg.get("reward_weights") or {}).keys() if k not in REWARD_REGISTRY]
+    if unknown_rewards:
+        raise KeyError(f"Unknown reward_weights key(s) in {args.config}: {unknown_rewards}")
 
     # Fail-fast SHA-256 guard BEFORE Genesis init or checkpoint load
     verified_parent_sha256 = verify_expected_parent_sha256(args.resume, train_expected_parent_sha256)

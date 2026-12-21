@@ -155,11 +155,11 @@ TERMINAL_REASON_NAMES: Tuple[str, ...] = (
 
 CONTACT_LINK_NAMES: Tuple[str, ...] = (
     "none",
-    "head",
-    "back",
-    "rear",
-    "foot",
-    "post",
+    "head_proxy",
+    "back_or_torso_proxy",
+    "thigh_or_calf_proxy",
+    "foot_proxy",
+    "post_proxy",
 )
 
 
@@ -1272,7 +1272,7 @@ class HurdleEnv:
                     q_under = torch.sigmoid((bar_bot_vec - self.body_top_z - 0.020) / 0.025)
                     q_best = torch.maximum(q_over, q_under)
                     self.newly_route_quality_progress += torch.where(
-                        in_rqp, q_best * (mono_dx / 1.50), torch.zeros_like(q_best)
+                        in_rqp, q_best * (mono_dx / 1.80), torch.zeros_like(q_best)
                     )
 
             if ah_on and bar_ctr_vec is not None and hasattr(self, "hurdle_cross_base_z"):
@@ -1283,7 +1283,15 @@ class HurdleEnv:
                     full_body_exited = (
                         active & all_feet_clear_x & (back_pos[:, 0] > (hx + 0.05)) & (robot_x > (hx + 0.20))
                     )
-                    under_geom = full_body_exited & has_cross & (cross_bz < bar_ctr_vec)
+                    under_geom = (
+                        full_body_exited
+                        & has_cross
+                        & (cross_bz < bar_ctr_vec)
+                        & self.hurdle_under_overlap_seen[:, h_idx]
+                        & self.hurdle_under_overlap_clean[:, h_idx]
+                        & (~self.hurdle_physical_bar_contact[:, h_idx])
+                        & (~self.hurdle_physical_post_contact[:, h_idx])
+                    )
                 else:
                     under_geom = (
                         active
@@ -1374,21 +1382,14 @@ class HurdleEnv:
                     if newly_cleared.any():
                         e_cnt = self.hurdle_entry_vx_cnt[:, h_idx]
                         c_cnt = self.hurdle_cross_vx_cnt[:, h_idx]
-                        v_entry = torch.where(
-                            e_cnt > 0,
-                            self.hurdle_entry_vx_sum[:, h_idx] / torch.clamp(e_cnt.to(dtype=torch.float32), min=1.0),
-                            vx,
-                        )
-                        v_cross = torch.where(
-                            c_cnt > 0,
-                            self.hurdle_cross_vx_sum[:, h_idx] / torch.clamp(c_cnt.to(dtype=torch.float32), min=1.0),
-                            self.hurdle_cross_vx[:, h_idx],
-                        )
+                        valid_spd = newly_cleared & (e_cnt > 0) & (c_cnt > 0)
+                        v_entry = self.hurdle_entry_vx_sum[:, h_idx] / torch.clamp(e_cnt.to(dtype=torch.float32), min=1.0)
+                        v_cross = self.hurdle_cross_vx_sum[:, h_idx] / torch.clamp(c_cnt.to(dtype=torch.float32), min=1.0)
                         psb = torch.minimum(
                             torch.clamp(v_cross / max(self.target_vx, 0.1), 0.0, 1.0),
                             torch.clamp((v_cross / torch.clamp(v_entry, min=0.50)) / 0.95, 0.0, 1.0),
                         )
-                        self.newly_passage_speed_bonus += torch.where(newly_cleared, psb, torch.zeros_like(psb))
+                        self.newly_passage_speed_bonus += torch.where(valid_spd, psb, torch.zeros_like(psb))
                         self.newly_recovery_bonus += newly_cleared.to(dtype=torch.float32)
                 else:
                     newly_under = newly_cleared & is_under_mode
@@ -1619,11 +1620,24 @@ class HurdleEnv:
                 torch.clamp((target_hx.unsqueeze(1) - self.foot_pos[:, :, 0]) / 1.0, -1.0, 1.0),
                 torch.zeros((self.num_envs, 4), device=self.device, dtype=torch.float32),
             )
-            foot_clear_margin = torch.where(
-                has_active.unsqueeze(1),
-                torch.clamp((self.foot_pos[:, :, 2] - self.foot_radius - bar_z_obs) / 0.15, -1.0, 1.0),
-                torch.zeros((self.num_envs, 4), device=self.device, dtype=torch.float32),
-            )
+            if (
+                self.num_obs == 92
+                and bool(getattr(self, "adaptive_height_enabled", False))
+                and int(getattr(self, "adaptive_height_version", 2)) >= 3
+            ):
+                # Store unclipped sole_z / 0.15 so ResidualActorCritic can losslessly reconstruct
+                # both parent_obs (ref_h=0.10m) and residual_obs (actual_h) without clamping loss.
+                foot_clear_margin = torch.where(
+                    has_active.unsqueeze(1),
+                    (self.foot_pos[:, :, 2] - self.foot_radius) / 0.15,
+                    torch.zeros((self.num_envs, 4), device=self.device, dtype=torch.float32),
+                )
+            else:
+                foot_clear_margin = torch.where(
+                    has_active.unsqueeze(1),
+                    torch.clamp((self.foot_pos[:, :, 2] - self.foot_radius - bar_z_obs) / 0.15, -1.0, 1.0),
+                    torch.zeros((self.num_envs, 4), device=self.device, dtype=torch.float32),
+                )
             foot_contact = self.foot_in_contact.to(dtype=torch.float32)
             obs_parts.extend([near_dx, base_vz, base_z_dev, foot_rel_dx, foot_clear_margin, foot_contact])
 
@@ -1799,7 +1813,11 @@ class HurdleEnv:
         """Sample per-env, per-hurdle bar top heights in [min, max] -> (n_reset, num_hurdles)."""
         H = self.num_hurdles
         fixed_h = getattr(self, "fixed_adaptive_heights", None)
-        if fixed_h is not None and len(fixed_h) == H:
+        if fixed_h is not None:
+            if len(fixed_h) != H:
+                raise ValueError(
+                    f"fixed_adaptive_heights length ({len(fixed_h)}) must match num_hurdles ({H})."
+                )
             return torch.tensor(fixed_h, device=self.device, dtype=torch.float32).unsqueeze(0).repeat(n_reset, 1)
 
         cfg = getattr(self, "adaptive_height_cfg", {}) or {}
@@ -2121,6 +2139,7 @@ class HurdleEnv:
     def step(
         self, actions: torch.Tensor
     ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, Dict[str, Any]]:
+        self.extras.pop("episode", None)
         self.last_actions[:] = self.actions
         self.actions[:] = torch.clamp(actions, -self.clip_actions, self.clip_actions)
         self.last_base_pos_x[:] = self.base_pos[:, 0]
@@ -2261,6 +2280,8 @@ class HurdleEnv:
         # Preserve termination flags BEFORE auto-reset clears self.reset_buf / self.time_out_buf
         dones = self.reset_buf.clone()
         self.extras["time_outs"] = self.time_out_buf.to(dtype=torch.float32).clone()
+        if hasattr(self, "last_terminal_reason"):
+            self.extras["terminal_reason"] = self.last_terminal_reason.clone()
 
         reset_ids = torch.nonzero(dones, as_tuple=False).flatten()
         if len(reset_ids) > 0:

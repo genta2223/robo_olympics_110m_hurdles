@@ -81,14 +81,13 @@ class ResidualActorCritic(nn.Module):
 
         # Freeze parent actor permanently
         self.freeze_parent()
+        self.distribution: Optional[Normal] = None
+        Normal.set_default_validate_args(False)
 
     def freeze_parent(self) -> None:
         for p in self.parent_actor.parameters():
             p.requires_grad_(False)
         self.parent_actor.eval()
-
-        self.distribution: Optional[Normal] = None
-        Normal.set_default_validate_args(False)
 
     def train(self, mode: bool = True) -> "ResidualActorCritic":
         super().train(mode)
@@ -108,19 +107,31 @@ class ResidualActorCritic(nn.Module):
     def build_parent_obs(self, obs_92: torch.Tensor) -> torch.Tensor:
         """Deterministically derive 84-dim parent reference observation (ref_height=0.10m) from obs_92.
 
-        Guarantees exact bit-identical parent_obs across rollout and PPO minibatch updates,
-        and exact identity with obs_92[:, :84] when bar_top == 0.10m.
+        obs_92[..., 60:64] stores unclipped `sole_z / 0.15` when `has_upcoming` (col 52 > 0.5),
+        allowing exact lossless reconstruction of clamped 10cm-reference foot margins regardless of actual bar height.
         """
         p_obs = obs_92[..., : self.parent_obs_dim].clone()
         if self.parent_obs_dim >= 64:
             has_upcoming = p_obs[..., 52] > 0.5
-            actual_bar_h = p_obs[..., 51]
-            ref_h = torch.full_like(actual_bar_h, self.parent_ref_height_m)
-            p_obs[..., 51] = torch.where(has_upcoming, ref_h, torch.zeros_like(actual_bar_h))
-            dh_norm = ((actual_bar_h - self.parent_ref_height_m) / 0.15).unsqueeze(-1)
-            shifted_margin = torch.clamp(p_obs[..., 60:64] + dh_norm, -1.0, 1.0)
-            p_obs[..., 60:64] = torch.where(has_upcoming.unsqueeze(-1), shifted_margin, torch.zeros_like(shifted_margin))
+            ref_h = torch.full_like(p_obs[..., 51], self.parent_ref_height_m)
+            p_obs[..., 51] = torch.where(has_upcoming, ref_h, torch.zeros_like(ref_h))
+            parent_margin = torch.clamp(obs_92[..., 60:64] - (self.parent_ref_height_m / 0.15), -1.0, 1.0)
+            p_obs[..., 60:64] = torch.where(
+                has_upcoming.unsqueeze(-1), parent_margin, torch.zeros_like(parent_margin)
+            )
         return p_obs
+
+    def build_residual_obs(self, obs_92: torch.Tensor) -> torch.Tensor:
+        """Convert unclipped `sole_z / 0.15` in cols 60..63 to actual-bar clamped foot margins for residual/critic."""
+        r_obs = obs_92.clone()
+        if r_obs.shape[-1] >= 64:
+            has_upcoming = r_obs[..., 52] > 0.5
+            actual_h = r_obs[..., 51]
+            res_margin = torch.clamp(obs_92[..., 60:64] - (actual_h / 0.15).unsqueeze(-1), -1.0, 1.0)
+            r_obs[..., 60:64] = torch.where(
+                has_upcoming.unsqueeze(-1), res_margin, torch.zeros_like(res_margin)
+            )
+        return r_obs
 
     def compute_mean(
         self,
@@ -128,9 +139,10 @@ class ResidualActorCritic(nn.Module):
         parent_observations: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
         p_obs = parent_observations if parent_observations is not None else self.build_parent_obs(observations)
+        r_obs = self.build_residual_obs(observations)
         with torch.no_grad():
             mu_parent = self.parent_actor(p_obs)
-        mu_res = self.residual_scale * torch.tanh(self.residual_actor(observations))
+        mu_res = self.residual_scale * torch.tanh(self.residual_actor(r_obs))
         return mu_parent + mu_res
 
     def update_distribution(self, observations: torch.Tensor) -> None:
@@ -151,7 +163,7 @@ class ResidualActorCritic(nn.Module):
         return self.compute_mean(observations)
 
     def evaluate(self, critic_observations: torch.Tensor, **kwargs: Any) -> torch.Tensor:
-        return self.critic(critic_observations)
+        return self.critic(self.build_residual_obs(critic_observations))
 
     @property
     def action_mean(self) -> torch.Tensor:
@@ -201,14 +213,34 @@ class ResidualActorCritic(nn.Module):
         gen = torch.Generator(device="cpu")
         gen.manual_seed(31092)
         obs_92 = torch.randn((32, self.num_obs), generator=gen, dtype=torch.float32).to(device=device)
-        # Set realistic active 0.10m bar + non-zero trailing 8 dims
+        # Set realistic active 0.10m bar + unclipped sole_z/0.15 + non-zero trailing 8 dims
         obs_92[:, 51] = self.parent_ref_height_m
         obs_92[:, 52] = 1.0
+        obs_92[:, 60:64] = torch.linspace(0.0, 0.35, 4, device=device).unsqueeze(0) / 0.15
         p_obs = self.build_parent_obs(obs_92)
 
         mu_parent = self.parent_actor(p_obs)
         mu_combined = self.compute_mean(obs_92)
         max_diff = float(torch.max(torch.abs(mu_combined - mu_parent)).item())
+
+        # Independent grid check: heights=[0.10, 0.14, 0.30, 0.36, 0.42] x sole_z=[0.00, 0.08, 0.22, 0.35]
+        grid_heights = [0.10, 0.14, 0.30, 0.36, 0.42]
+        grid_soles = [0.00, 0.08, 0.22, 0.35]
+        max_recon_diff = 0.0
+        for h_val in grid_heights:
+            for sz_val in grid_soles:
+                o92 = torch.zeros((1, self.num_obs), device=device, dtype=torch.float32)
+                o92[0, 51] = h_val
+                o92[0, 52] = 1.0
+                o92[0, 60:64] = sz_val / 0.15
+                expected_p84 = o92[:, : self.parent_obs_dim].clone()
+                expected_p84[0, 51] = self.parent_ref_height_m
+                expected_p84[0, 60:64] = max(-1.0, min(1.0, (sz_val - self.parent_ref_height_m) / 0.15))
+                got_p84 = self.build_parent_obs(o92)
+                d = float(torch.max(torch.abs(got_p84 - expected_p84)).item())
+                if d > max_recon_diff:
+                    max_recon_diff = d
+
         parent_trainable = sum(p.numel() for p in self.parent_actor.parameters() if p.requires_grad)
         trainable_count = sum(p.numel() for p in self.trainable_parameters())
 
@@ -220,11 +252,13 @@ class ResidualActorCritic(nn.Module):
             "residual_scale": self.residual_scale,
             "max_abs_actor_diff": max_diff,
             "actor_equivalent_1e_6": max_diff <= 1e-6,
+            "max_parent_obs_recon_diff": max_recon_diff,
+            "parent_obs_recon_equivalent_1e_6": max_recon_diff <= 1e-6,
             "parent_frozen": parent_trainable == 0,
             "parent_trainable_params": parent_trainable,
             "residual_trainable_params": trainable_count,
             "optimizer_state_count": 0,
         }
-        if not (report["actor_equivalent_1e_6"] and parent_trainable == 0):
+        if not (report["actor_equivalent_1e_6"] and report["parent_obs_recon_equivalent_1e_6"] and parent_trainable == 0):
             raise RuntimeError(f"ResidualActorCritic zero-init equivalence check failed: {report}")
         return report
