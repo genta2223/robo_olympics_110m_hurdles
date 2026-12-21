@@ -33,16 +33,12 @@ import torch  # noqa: E402
 import yaml  # noqa: E402
 
 from envs.hurdle_env import HurdleEnv  # noqa: E402
-from scripts.eval_and_record import (  # noqa: E402
-    plot_learning_curve,
-    save_keyframes_grid,
-)
 from scripts.train import build_rsl_rl_cfg, find_latest_checkpoint  # noqa: E402
 
 
 FIXED_POSITIONS = [5.0, 8.5, 12.0]
-SWEEP_HEIGHTS_M = [0.08, 0.10, 0.12, 0.14, 0.18, 0.22, 0.26, 0.30, 0.34]
-MIXED_HEIGHTS_M = [0.10, 0.32, 0.14]  # Red (Jump) -> Blue (Limbo) -> Yellow (Mid/Jump)
+SWEEP_HEIGHTS_M = [0.08, 0.10, 0.12, 0.14, 0.20, 0.26, 0.30, 0.34, 0.38, 0.42]
+MIXED_HEIGHTS_M = [0.10, 0.36, 0.14]  # Red (10cm Jump) -> Blue (36cm Limbo) -> Yellow/Red (14cm Jump)
 
 
 def _write_json_lf(path: str, payload: Dict[str, Any], audit_inbox_dir: Optional[str] = None) -> None:
@@ -189,11 +185,16 @@ def _record_mixed_course_video(
                 actions = policy(obs)
                 obs, _rew, dones, _extras = rec_env.step(actions)
                 if rec_env.cam is not None:
-                    rec_env.update_camera()
-                    rgb = rec_env.cam.render(rgb=True)[0]
-                    if hasattr(rgb, "cpu"):
-                        rgb = rgb.cpu().numpy()
-                    frames.append(np.asarray(rgb, dtype=np.uint8))
+                    rec_env.update_tracking_camera(env_idx=0)
+                    render_out = rec_env.cam.render(rgb=True)
+                    rgb = render_out[0] if isinstance(render_out, tuple) else render_out
+                    if isinstance(rgb, torch.Tensor):
+                        rgb = rgb.detach().cpu().numpy()
+                    if rgb is not None:
+                        rgb_u8 = np.asarray(rgb, dtype=np.uint8)
+                        if rgb_u8.ndim == 3 and rgb_u8.shape[-1] == 4:
+                            rgb_u8 = rgb_u8[:, :, :3]
+                        frames.append(rgb_u8)
                 if bool(dones[0].item()):
                     break
 
@@ -226,6 +227,7 @@ def _record_mixed_course_video(
     fps = min(int(base_cfg.get("eval", {}).get("video_fps", 50)), int(round(1.0 / rec_env.dt)))
     if best_frames:
         import imageio.v2 as imageio  # type: ignore
+        from scripts.eval_and_record import save_keyframes_grid
 
         os.makedirs(os.path.dirname(os.path.abspath(video_path)), exist_ok=True)
         imageio.mimsave(video_path, best_frames, fps=fps)
@@ -327,6 +329,33 @@ def main() -> None:
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
+    # Save height sweep & mixed JSON BEFORE video recording so results are never lost if rendering fails
+    sweep_report = {
+        "diagnostic": "stage3a_height_sweep_and_mixed",
+        "run_id": args.run_id,
+        "checkpoint": os.path.basename(ckpt_path),
+        "checkpoint_path": ckpt_path,
+        "config": args.config,
+        "positions_m": list(FIXED_POSITIONS),
+        "height_sweep": sweep_rows,
+        "mixed_course": mixed_res,
+        "video_recording": {},
+    }
+    _write_json_lf(args.output_json, sweep_report, args.audit_inbox_dir)
+
+    # Print Markdown phase-transition table immediately
+    print("\n### Stage 3A Height Sweep — Jump vs Limbo Phase Transition (N=50/height)")
+    print("| height [m] | band | goal | over (jump) | under (limbo) | cross_vx [m/s] | contact | fall |")
+    print("|---:|:---|---:|---:|---:|---:|---:|---:|")
+    for r in sweep_rows:
+        h = r["height_m"]
+        band = "Red (Jump)" if h <= 0.14 else ("Yellow (Mid)" if h < 0.26 else "Blue (Limbo)")
+        vx_s = f"{r['mean_cross_vx_mps']:.2f}" if r["mean_cross_vx_mps"] is not None else "N/A"
+        print(
+            f"| {h:.2f} | {band} | {r['goal_rate']:.2f} | {r['over_clear_rate']:.2f} | "
+            f"{r['under_clear_rate']:.2f} | {vx_s} | {r['contact_rate']:.2f} | {r['fall_rate']:.2f} |"
+        )
+
     # 3. Priority mixed-course MP4 recording + keyframes + learning curve + summary.json
     video_meta: Dict[str, Any] = {}
     if not args.no_video:
@@ -350,22 +379,14 @@ def main() -> None:
     hist_path = os.path.join(args.run_dir, "training_history.json")
     curve_path = os.path.join(args.run_dir, f"{args.run_id}_learning_curve.png")
     if os.path.isfile(hist_path):
+        from scripts.eval_and_record import plot_learning_curve
+
         plot_learning_curve(hist_path, curve_path, run_id=args.run_id, stage=str(cfg.get("stage", "stage3a_adaptive_hurdle_limbo")))
         if args.audit_inbox_dir and os.path.isfile(curve_path):
             shutil.copy2(curve_path, os.path.join(args.audit_inbox_dir, os.path.basename(curve_path)))
 
-    # Save height sweep JSON
-    sweep_report = {
-        "diagnostic": "stage3a_height_sweep_and_mixed",
-        "run_id": args.run_id,
-        "checkpoint": os.path.basename(ckpt_path),
-        "checkpoint_path": ckpt_path,
-        "config": args.config,
-        "positions_m": list(FIXED_POSITIONS),
-        "height_sweep": sweep_rows,
-        "mixed_course": mixed_res,
-        "video_recording": video_meta,
-    }
+    # Re-write height sweep JSON with video_recording metadata attached
+    sweep_report["video_recording"] = video_meta
     _write_json_lf(args.output_json, sweep_report, args.audit_inbox_dir)
 
     # Save standard run summary JSON so publish_audit_bundle.py picks up the 4-piece bundle
@@ -393,21 +414,8 @@ def main() -> None:
     sum_run_path = os.path.join(args.run_dir, f"{args.run_id}_summary.json")
     _write_json_lf(sum_run_path, summary_payload, args.audit_inbox_dir)
 
-    # Print Markdown phase-transition table
-    print("\n### Stage 3A Height Sweep — Jump vs Limbo Phase Transition (N=50/height)")
-    print("| height [m] | band | goal | over (jump) | under (limbo) | cross_vx [m/s] | contact | fall |")
-    print("|---:|:---|---:|---:|---:|---:|---:|---:|")
-    for r in sweep_rows:
-        h = r["height_m"]
-        band = "Red (Jump)" if h <= 0.14 else ("Yellow (Mid)" if h < 0.26 else "Blue (Limbo)")
-        vx_s = f"{r['mean_cross_vx_mps']:.2f}" if r["mean_cross_vx_mps"] is not None else "N/A"
-        print(
-            f"| {h:.2f} | {band} | {r['goal_rate']:.2f} | {r['over_clear_rate']:.2f} | "
-            f"{r['under_clear_rate']:.2f} | {vx_s} | {r['contact_rate']:.2f} | {r['fall_rate']:.2f} |"
-        )
-
     print(
-        f"\n### Mixed Course [0.10m Red -> 0.32m Blue -> 0.14m Yellow] (N={args.mixed_num_envs}): "
+        f"\n### Mixed Course [0.10m Red -> 0.36m Blue -> 0.14m Yellow/Red] (N={args.mixed_num_envs}): "
         f"goal={mixed_res['goal_rate']:.2f}, over-under-over={mixed_res['mixed_over_under_over_rate']:.2f}, "
         f"fall={mixed_res['fall_rate']:.2f}, video={video_meta}"
     )

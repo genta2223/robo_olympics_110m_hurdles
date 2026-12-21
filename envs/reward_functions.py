@@ -212,6 +212,30 @@ def reward_limbo_speed_bonus(env: HurdleEnv) -> torch.Tensor:
     return buf
 
 
+def reward_limbo_crouch_shaping(env: HurdleEnv) -> torch.Tensor:
+    """Continuous shaping reward encouraging low-crouch high-speed approach under high bars (Stage 3A only)."""
+    if not bool(getattr(env, "adaptive_height_enabled", False)) or getattr(env, "num_hurdles", 0) == 0:
+        return torch.zeros_like(env.rew_buf)
+    if not hasattr(env, "hurdle_bar_top_z") or not hasattr(env, "hurdle_bar_bottom_z"):
+        return torch.zeros_like(env.rew_buf)
+
+    has_active, target_hx, target_idx = env._get_active_hurdle_targets_with_idx()
+    t_top = env.hurdle_bar_top_z.gather(1, target_idx.unsqueeze(1)).squeeze(1)
+    t_bot = env.hurdle_bar_bottom_z.gather(1, target_idx.unsqueeze(1)).squeeze(1)
+    rel_x = target_hx - env.base_pos[:, 0]
+
+    ah_cfg = getattr(env, "adaptive_height_cfg", {}) or {}
+    trigger_h = float(ah_cfg.get("crouch_trigger_height_m", 0.26))
+    in_zone = has_active & (t_top >= trigger_h) & (rel_x >= -0.40) & (rel_x <= 1.50)
+
+    target_crouch_z = torch.clamp(t_bot - 0.12, min=0.16, max=0.26)
+    base_z = env.base_pos[:, 2]
+    has_headroom = base_z <= (t_bot - 0.06)
+    crouch_gauss = torch.exp(-(((base_z - target_crouch_z) / 0.06) ** 2))
+    speed_factor = torch.clamp(env.world_lin_vel[:, 0] / max(float(env.target_vx), 0.1), 0.0, 1.2)
+    return torch.where(in_zone & has_headroom, crouch_gauss * speed_factor, torch.zeros_like(base_z))
+
+
 def reward_hurdle_contact(env: HurdleEnv) -> torch.Tensor:
     """Capped one-shot penalty on hurdle contact/disturbance."""
     return env.newly_contacted_weight
@@ -290,6 +314,7 @@ REWARD_REGISTRY: Dict[str, Callable[["HurdleEnv"], torch.Tensor]] = {
     "hurdle_clearance": reward_hurdle_clearance,
     "jump_clearance_bonus": reward_jump_clearance_bonus,
     "limbo_speed_bonus": reward_limbo_speed_bonus,
+    "limbo_crouch_shaping": reward_limbo_crouch_shaping,
     "hurdle_contact": reward_hurdle_contact,
     "hurdle_knockdown": reward_hurdle_knockdown,
     "hurdle_bypass": reward_hurdle_bypass,

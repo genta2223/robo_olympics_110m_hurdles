@@ -1102,6 +1102,8 @@ class HurdleEnv:
 
             # HIGH-02: Fire foot_worst_margin strictly on geom_pass_now (never on contact/failed step), max once/hurdle
             worst_margin_trigger = geom_pass_now & (~self.hurdle_worst_margin_rewarded[:, h_idx])
+            if suppress_jump is not None:
+                worst_margin_trigger = worst_margin_trigger & (~suppress_jump)
             self.hurdle_worst_margin_rewarded[:, h_idx] |= worst_margin_trigger
             worst_margin = self.hurdle_foot_cross_clearance[:, h_idx].amin(dim=1)
             worst_score = torch.sigmoid((worst_margin - self.target_foot_clearance_m) / 0.012)

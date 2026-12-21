@@ -1981,8 +1981,66 @@ class TestHurdleClearance(unittest.TestCase):
         self.assertEqual(s3["observations"]["num_obs"], 88)
         self.assertEqual(s3["env"]["adaptive_height"]["enabled"], True)
         self.assertEqual(s3["env"]["adaptive_height"]["min_base_height_m"], 0.11)
-        self.assertEqual(s3["reward_weights"]["limbo_speed_bonus"], 3.0)
+        self.assertEqual(s3["reward_weights"]["limbo_speed_bonus"], 5.0)
+        self.assertEqual(s3["reward_weights"]["limbo_crouch_shaping"], 4.0)
         self.assertEqual(s3["train"]["expected_parent_sha256"], "6c1428adc5e61897df4ac2de5a88a000259736d1b2936d4e498c9e31a69ceea0")
+
+    def test_52_limbo_crouch_shaping_behavior(self) -> None:
+        """limbo_crouch_shaping is continuous (non-event), 0 when disabled or on low bar, and favors low crouch + speed under high bar."""
+        from envs.reward_functions import EVENT_REWARD_NAMES, reward_limbo_crouch_shaping
+
+        self.assertNotIn("limbo_crouch_shaping", EVENT_REWARD_NAMES)
+
+        env = _build_hurdle_test_env(hurdle_positions=[5.0], hurdle_height_m=0.36, num_obs=88)
+        env.hurdle_bar_top_z[0, 0] = 0.36
+        env.hurdle_bar_bottom_z[0, 0] = 0.33
+        env.base_pos[0] = torch.tensor([4.50, 0.0, 0.21])
+        env.world_lin_vel[0] = torch.tensor([1.4, 0.0, 0.0])
+
+        # Disabled -> strictly 0.0
+        env.adaptive_height_enabled = False
+        self.assertEqual(float(reward_limbo_crouch_shaping(env)[0].item()), 0.0)
+
+        # Enabled on low bar (0.10m < 0.26m) -> strictly 0.0
+        env.adaptive_height_enabled = True
+        env.hurdle_bar_top_z[0, 0] = 0.10
+        env.hurdle_bar_bottom_z[0, 0] = 0.07
+        self.assertEqual(float(reward_limbo_crouch_shaping(env)[0].item()), 0.0)
+
+        # Enabled on high bar (0.36m, bottom=0.33m, target_crouch_z=0.21m)
+        env.hurdle_bar_top_z[0, 0] = 0.36
+        env.hurdle_bar_bottom_z[0, 0] = 0.33
+        # Standing tall (0.34m > 0.27m headroom) -> 0.0
+        env.base_pos[0] = torch.tensor([4.50, 0.0, 0.34])
+        r_stand = float(reward_limbo_crouch_shaping(env)[0].item())
+        self.assertEqual(r_stand, 0.0)
+        # Partial crouch (0.25m <= 0.27m) -> positive
+        env.base_pos[0] = torch.tensor([4.50, 0.0, 0.25])
+        r_mid = float(reward_limbo_crouch_shaping(env)[0].item())
+        # Optimal crouch (0.21m) -> higher than partial crouch and standing
+        env.base_pos[0] = torch.tensor([4.50, 0.0, 0.21])
+        r_low = float(reward_limbo_crouch_shaping(env)[0].item())
+        self.assertGreater(r_mid, 0.0)
+        self.assertGreater(r_low, r_mid)
+        self.assertAlmostEqual(r_low, 1.0, places=4)
+
+    def test_53_stage3a_recorder_camera_method_and_v2_yaml(self) -> None:
+        """diagnose_stage3_height_sweep imports cleanly, uses HurdleEnv.update_tracking_camera, and matches Stage 3A-v2 YAML."""
+        import yaml
+        import scripts.diagnose_stage3_height_sweep as s3_diag
+
+        self.assertTrue(hasattr(HurdleEnv, "update_tracking_camera"))
+        src = open(os.path.join(REPO_ROOT, "scripts/diagnose_stage3_height_sweep.py"), encoding="utf-8").read()
+        self.assertIn("update_tracking_camera(", src)
+        self.assertNotIn("update_camera(", src)
+        self.assertEqual(s3_diag.MIXED_HEIGHTS_M, [0.10, 0.36, 0.14])
+        self.assertEqual(len(s3_diag.SWEEP_HEIGHTS_M), 10)
+
+        with open(os.path.join(REPO_ROOT, "configs/stage3a_adaptive_hurdle_limbo.yaml"), encoding="utf-8") as f:
+            s3 = yaml.safe_load(f)
+        self.assertEqual(s3["env"]["adaptive_height"]["high_range_m"], [0.32, 0.42])
+        self.assertEqual(s3["ppo"]["learning_rate"], 2.0e-5)
+        self.assertEqual(s3["ppo"]["max_iterations"], 150)
 
 
 if __name__ == "__main__":
