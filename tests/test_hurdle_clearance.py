@@ -1763,6 +1763,61 @@ class TestHurdleClearance(unittest.TestCase):
         exp_d1["reward_weights"]["verified_airborne_clearance"] = 1.50
         self.assertEqual(exp_d1, d1)
 
+    def test_46_v7e0_v7e1_yaml_exact_diff(self) -> None:
+        """V7-E0 and V7-E1 pin D1_3385 SHA-256, preserve all D1 rewards/std=0.25, and differ ONLY in stage & num_obs."""
+        import copy
+        import yaml
+
+        d1_3385_sha = "3f3493e60821c8be7ae231f6447f204048415a43e44d6b61fdbf42aa7386d9a4"
+        with open(os.path.join(REPO_ROOT, "configs/stage2c_v7d1_explicit_p1_protect_0100.yaml"), encoding="utf-8") as f:
+            d1 = yaml.safe_load(f)
+        with open(os.path.join(REPO_ROOT, "configs/stage2c_v7e0_d1_3385_phase78_0100.yaml"), encoding="utf-8") as f:
+            e0 = yaml.safe_load(f)
+        with open(os.path.join(REPO_ROOT, "configs/stage2c_v7e1_d1_3385_phase84_0100.yaml"), encoding="utf-8") as f:
+            e1 = yaml.safe_load(f)
+
+        self.assertEqual(e0["observations"]["num_obs"], 78)
+        self.assertEqual(e1["observations"]["num_obs"], 84)
+        self.assertEqual(e0["train"]["expected_parent_sha256"], d1_3385_sha)
+        self.assertEqual(e1["train"]["expected_parent_sha256"], d1_3385_sha)
+        self.assertEqual(e0["reward_weights"], d1["reward_weights"])
+        self.assertEqual(e1["reward_weights"], d1["reward_weights"])
+        self.assertEqual(e0["train"]["physical_prefill"]["reset_seed"], 25051)
+
+        exp_e1 = copy.deepcopy(e0)
+        exp_e1["stage"] = "stage2c_v7e1_d1_3385_phase84_0100"
+        exp_e1["observations"]["num_obs"] = 84
+        self.assertEqual(exp_e1, e1)
+
+    def test_47_v7e_obs_ablation_transforms(self) -> None:
+        """O0/O1/O6/O7 observation ablation transforms mutate ONLY the intended columns without touching input."""
+        from scripts.diagnose_v7_e_suite import apply_obs_ablation_transform
+
+        torch.manual_seed(2601)
+        x = torch.randn((8, 84), dtype=torch.float32)
+        x[:, 78] = 0.75  # non-zero spacing_norm
+        x_orig = x.clone()
+
+        o0 = apply_obs_ablation_transform(x, "O0_full84")
+        self.assertEqual(float(torch.max(torch.abs(o0 - x_orig)).item()), 0.0)
+
+        o1 = apply_obs_ablation_transform(x, "O1_mask_new6")
+        self.assertEqual(float(torch.max(torch.abs(o1[:, :78] - x_orig[:, :78])).item()), 0.0)
+        self.assertEqual(float(torch.max(torch.abs(o1[:, 78:84])).item()), 0.0)
+
+        o6 = apply_obs_ablation_transform(x, "O6_mask_spacing")
+        self.assertEqual(float(torch.max(torch.abs(o6[:, :78] - x_orig[:, :78])).item()), 0.0)
+        self.assertEqual(float(torch.max(torch.abs(o6[:, 78])).item()), 0.0)
+        self.assertEqual(float(torch.max(torch.abs(o6[:, 79:84] - x_orig[:, 79:84])).item()), 0.0)
+
+        o7 = apply_obs_ablation_transform(x, "O7_flip_spacing")
+        self.assertEqual(float(torch.max(torch.abs(o7[:, :78] - x_orig[:, :78])).item()), 0.0)
+        self.assertEqual(float(torch.max(torch.abs(o7[:, 78] + x_orig[:, 78])).item()), 0.0)
+        self.assertEqual(float(torch.max(torch.abs(o7[:, 79:84] - x_orig[:, 79:84])).item()), 0.0)
+
+        # Input tensor must remain untouched
+        self.assertEqual(float(torch.max(torch.abs(x - x_orig)).item()), 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

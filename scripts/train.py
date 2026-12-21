@@ -9,10 +9,13 @@ import hashlib
 import json
 import math
 import os
+import random
 import re
 import statistics
 import sys
 from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
 
 # Ensure repository root is importable when invoked as `python scripts/train.py`
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -319,36 +322,55 @@ def load_checkpoint_with_obs_expansion(
         max_actor_diff_zero = float(torch.max(torch.abs(parent_act - child_act_zero)).item())
         max_actor_diff_rand = float(torch.max(torch.abs(parent_act - child_act_rand)).item())
         max_critic_diff_rand = float(torch.max(torch.abs(parent_val - child_val_rand)).item())
+        max_std_diff = 0.0
+        if "std" in ckpt_model_sd and hasattr(policy, "std") and isinstance(policy.std, torch.Tensor):
+            max_std_diff = float(
+                torch.max(torch.abs(ckpt_model_sd["std"].to(device=policy.std.device) - policy.std.detach())).item()
+            )
+        elif "log_std" in ckpt_model_sd and hasattr(policy, "log_std") and isinstance(policy.log_std, torch.Tensor):
+            p_std = torch.exp(ckpt_model_sd["log_std"].to(device=policy.log_std.device))
+            c_std = torch.exp(policy.log_std.detach())
+            max_std_diff = float(torch.max(torch.abs(p_std - c_std)).item())
 
     report = {
         "parent_checkpoint": os.path.basename(ckpt_path),
+        "parent_checkpoint_sha256": _sha256_file(ckpt_path),
         "src_obs_dim": src_dim,
         "dst_obs_dim": dst_dim,
         "expanded_keys": expanded_keys,
         "max_abs_actor_diff_zero_pad": max_actor_diff_zero,
         "max_abs_actor_diff_rand_pad": max_actor_diff_rand,
         "max_abs_critic_diff_rand_pad": max_critic_diff_rand,
+        "max_abs_std_diff": max_std_diff,
         "actor_equivalent_1e_6": max(max_actor_diff_zero, max_actor_diff_rand) <= 1e-6,
         "critic_equivalent_1e_6": max_critic_diff_rand <= 1e-6,
+        "std_equivalent_1e_7": max_std_diff <= 1e-7,
         "optimizer_state_count": opt_state_count,
     }
     print(
         f"[train] Transfer equivalence ({src_dim}->{dst_dim}): "
         f"actor_diff={max_actor_diff_rand:.3e}, critic_diff={max_critic_diff_rand:.3e}, "
-        f"opt_state_count={opt_state_count}"
+        f"std_diff={max_std_diff:.3e}, opt_state_count={opt_state_count}"
     )
-    if not (report["actor_equivalent_1e_6"] and report["critic_equivalent_1e_6"] and opt_state_count == 0):
+    if not (
+        report["actor_equivalent_1e_6"]
+        and report["critic_equivalent_1e_6"]
+        and report["std_equivalent_1e_7"]
+        and opt_state_count == 0
+    ):
         raise RuntimeError(f"Transfer equivalence check failed: {report}")
 
     if output_dir:
         os.makedirs(output_dir, exist_ok=True)
-        eq_path = os.path.join(output_dir, "v7b_transfer_equivalence.json")
-        with open(eq_path, "w", encoding="utf-8", newline="\n") as f:
-            json.dump(report, f, indent=2)
+        for fname in ("v7e_transfer_equivalence.json", "v7b_transfer_equivalence.json"):
+            with open(os.path.join(output_dir, fname), "w", encoding="utf-8", newline="\n") as f:
+                json.dump(report, f, indent=2)
+                f.write("\n")
         if audit_inbox_dir:
             os.makedirs(audit_inbox_dir, exist_ok=True)
-            with open(os.path.join(audit_inbox_dir, "v7b_transfer_equivalence.json"), "w", encoding="utf-8", newline="\n") as f:
+            with open(os.path.join(audit_inbox_dir, "v7e_transfer_equivalence.json"), "w", encoding="utf-8", newline="\n") as f:
                 json.dump(report, f, indent=2)
+                f.write("\n")
 
     return True, report
 
@@ -486,6 +508,15 @@ class HistoryOnPolicyRunner(OnPolicyRunner):
             json.dump(self.history, f, indent=2)
 
 
+def sync_all_rngs(seed: int) -> None:
+    """Synchronize Python, NumPy, and PyTorch (CPU + CUDA) RNGs to an exact seed."""
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
 @torch.no_grad()
 def run_physical_prefill(
     env: Any,
@@ -500,8 +531,14 @@ def run_physical_prefill(
     and does NOT reset envs after prefill (only clears rolling episode stats & event counters).
     """
     steps = max(1, int(prefill_cfg.get("steps", 512)))
-    reset_seed = int(prefill_cfg.get("reset_seed", 22051))
+    reset_seed = int(prefill_cfg.get("reset_seed", 25051))
     deterministic = bool(prefill_cfg.get("deterministic_policy", True))
+    sync_rng = bool(prefill_cfg.get("sync_rng_before_prefill", True))
+
+    if sync_rng:
+        sync_all_rngs(reset_seed)
+        if hasattr(env, "reset"):
+            env.reset()
 
     # Freeze modules in eval() mode during prefill so running stats/normalizers are not mutated
     tracked_modules = []

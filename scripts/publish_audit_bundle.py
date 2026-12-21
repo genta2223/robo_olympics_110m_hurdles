@@ -311,6 +311,12 @@ def collect_run_artifacts(
         ("v7d_comparison.json", "diagnose_v7d_comparison.json"),
         ("v7d_layouts_19200.json", "diagnose_v7d_layouts_19200.json"),
         ("v7d_run_metadata_summary.json", "stage2c_v7d_run_metadata_summary.json"),
+        ("v7e_d0_d1_layouts_19200.json", "diagnose_v7e_d0_d1_layouts_19200.json"),
+        ("v7e_d0_p0_seed24200.json", "diagnose_v7e_d0_p0_seed24200.json"),
+        ("v7e_transfer_equivalence.json", "v7e_transfer_equivalence.json"),
+        ("v7e_comparison.json", "diagnose_v7e_comparison.json"),
+        ("v7e_layouts_19200.json", "diagnose_v7e_layouts_19200.json"),
+        ("v7e_run_metadata_summary.json", "stage2c_v7e_run_metadata_summary.json"),
     ]:
         hit = _find_first([(run_subdir, src_fname), (inbox_dir, src_fname), (repo_audit_dir, src_fname)])
         if hit:
@@ -372,6 +378,12 @@ def update_main_json_logs(
         "v7d_comparison.json": "diagnose_v7d_comparison.json",
         "v7d_layouts_19200.json": "diagnose_v7d_layouts_19200.json",
         "v7d_run_metadata_summary.json": "stage2c_v7d_run_metadata_summary.json",
+        "v7e_d0_d1_layouts_19200.json": "diagnose_v7e_d0_d1_layouts_19200.json",
+        "v7e_d0_p0_seed24200.json": "diagnose_v7e_d0_p0_seed24200.json",
+        "v7e_transfer_equivalence.json": "v7e_transfer_equivalence.json",
+        "v7e_comparison.json": "diagnose_v7e_comparison.json",
+        "v7e_layouts_19200.json": "diagnose_v7e_layouts_19200.json",
+        "v7e_run_metadata_summary.json": "stage2c_v7e_run_metadata_summary.json",
     }
     for key, dest_fname in mapping.items():
         if key not in artifacts:
