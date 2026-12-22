@@ -526,6 +526,15 @@ class HurdleEnv:
         self.v43_cfg: Dict[str, Any] = dict(env_cfg.get("v43", {}) or {})
         self.v43_enabled: bool = bool(self.v43_cfg.get("enabled", False))
         self.newly_fast_under_bonus = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
+        self.v44_cfg: Dict[str, Any] = dict(env_cfg.get("v44", {}) or {})
+        self.v44_enabled: bool = bool(self.v44_cfg.get("enabled", False))
+        self.v44_speed_floor: float = float(self.v44_cfg.get("speed_tracking_floor", 0.0)) if self.v44_enabled else 0.0
+        self.v44_target_speed_mps: float = float(self.v44_cfg.get("target_speed_mps", 1.48))
+        self.v44_approach_start_dx: float = float(self.v44_cfg.get("approach_start_dx_m", 2.20))
+        self.v44_passage_start_dx: float = float(self.v44_cfg.get("passage_start_dx_m", 0.80))
+        self.v44_passage_end_dx: float = float(self.v44_cfg.get("passage_end_dx_m", -0.30))
+        self.v44_approach_mask = torch.zeros(self.num_envs, device=self.device, dtype=torch.bool)
+        self.v44_passage_mask = torch.zeros(self.num_envs, device=self.device, dtype=torch.bool)
         self.crouch_peak_excess_max = torch.zeros(
             (self.num_envs, max(self.num_hurdles, 1)), device=self.device, dtype=torch.float32
         )
@@ -897,6 +906,26 @@ class HurdleEnv:
                 elif hasattr(self, "v42_local_part_overlap"):
                     self.v42_local_part_overlap.zero_()
                     self.v42_pred_approach_mask.zero_()
+
+            # Stage 3A-v4.4: continuous blue-bar approach & passage masks (retained across target switch)
+            if bool(getattr(self, "v44_enabled", False)) and self.num_hurdles > 0 and hasattr(self, "hurdle_bar_top_z"):
+                dx_all_v44 = self.hurdle_initial_x - robot_x.unsqueeze(1)  # (N, H)
+                is_blue_v44 = self.hurdle_bar_top_z >= 0.36
+                pass_any = (
+                    is_blue_v44
+                    & (dx_all_v44 <= self.v44_passage_start_dx)
+                    & (dx_all_v44 >= self.v44_passage_end_dx)
+                ).any(dim=1)
+                appr_any = (
+                    is_blue_v44
+                    & (dx_all_v44 <= self.v44_approach_start_dx)
+                    & (dx_all_v44 > self.v44_passage_start_dx)
+                ).any(dim=1)
+                self.v44_passage_mask[:] = pass_any
+                self.v44_approach_mask[:] = appr_any & (~pass_any)
+            elif hasattr(self, "v44_approach_mask"):
+                self.v44_approach_mask.zero_()
+                self.v44_passage_mask.zero_()
 
         if self.num_hurdles == 0:
             return
@@ -2366,6 +2395,9 @@ class HurdleEnv:
             self.newly_crouch_peak_excess[envs_idx] = 0.0
         if hasattr(self, "newly_fast_under_bonus"):
             self.newly_fast_under_bonus[envs_idx] = 0.0
+        if hasattr(self, "v44_approach_mask"):
+            self.v44_approach_mask[envs_idx] = False
+            self.v44_passage_mask[envs_idx] = False
         if hasattr(self, "prev_part_top_z"):
             self.prev_part_top_z[envs_idx] = (reset_pos[:, 2:3] + 0.08).expand(-1, 3)
             self.part_top_vz[envs_idx] = 0.0

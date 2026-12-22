@@ -408,7 +408,25 @@ def reward_crouch_speed_tracking(env: HurdleEnv) -> torch.Tensor:
     in_zone, _, target_z, _ = _crouch_zone_targets(env)
     vx_track = torch.exp(-(((env.world_lin_vel[:, 0] - 1.60) / 0.35) ** 2))
     z_track = torch.exp(-(((env.base_pos[:, 2] - target_z) / 0.025) ** 2))
-    return torch.where(in_zone, vx_track * z_track, torch.zeros_like(vx_track))
+    v44_floor = float(getattr(env, "v44_speed_floor", 0.0))
+    joint = vx_track * (v44_floor + (1.0 - v44_floor) * z_track)
+    return torch.where(in_zone, joint, torch.zeros_like(vx_track))
+
+
+def reward_v44_speed_deficit(env: HurdleEnv) -> torch.Tensor:
+    """Stage 3A-v4.4 continuous speed deficit penalty in blue-bar approach (0.5x) & passage (1.0x) windows (scaled by dt)."""
+    if not bool(getattr(env, "v44_enabled", False)) or not hasattr(env, "v44_approach_mask"):
+        return torch.zeros_like(env.rew_buf)
+    target_v = float(getattr(env, "v44_target_speed_mps", 1.48))
+    vx = env.world_lin_vel[:, 0]
+    deficit = torch.relu((target_v - vx) / 0.20)
+    loss = torch.nn.functional.smooth_l1_loss(deficit, torch.zeros_like(deficit), reduction="none")
+    zone_w = torch.where(
+        env.v44_passage_mask,
+        torch.ones_like(loss),
+        torch.where(env.v44_approach_mask, torch.full_like(loss, 0.5), torch.zeros_like(loss)),
+    )
+    return loss * zone_w
 
 
 def reward_crouch_local_margin_deficit(env: HurdleEnv) -> torch.Tensor:
@@ -518,6 +536,7 @@ REWARD_REGISTRY: Dict[str, Callable[["HurdleEnv"], torch.Tensor]] = {
     "crouch_top_vz_sq": reward_crouch_top_vz_sq,
     "crouch_pitch_sq": reward_crouch_pitch_sq,
     "fast_under_bonus": reward_fast_under_bonus,
+    "v44_speed_deficit": reward_v44_speed_deficit,
 }
 
 
