@@ -1,0 +1,20 @@
+{
+  "jump_checkpoint": "model_3450.pt",
+  "jump_sha256": "3bcf33e765829f9a6dc6668616656b5b35748e8204309a1c5dc70efd968f959b",
+  "limbo_checkpoint": "model_785.pt",
+  "limbo_sha256": "cd99d600e9543409afeec8d13b85a89368b886e6f99fd69e6e7f59422f6bdf5d",
+  "max_abs_diff_gate0_jump": 0.0,
+  "max_abs_diff_gate1_limbo": 0.0,
+  "gate0_equivalent_1e_6": true,
+  "gate1_equivalent_1e_6": true,
+  "blend_time_s": 0.12,
+  "jump_max_height_m": 0.16,
+  "limbo_min_height_m": 0.36,
+  "commit_dx_m": 1.8,
+  "release_dx_m": -0.6,
+  "jump_to_limbo_commit_dx_m": 1.8,
+  "jump_to_limbo_blend_time_s": 0.12,
+  "limbo_to_jump_commit_dx_m": 2.0,
+  "limbo_to_jump_blend_time_s": 0.12,
+  "immediate_return_to_jump": false
+}
