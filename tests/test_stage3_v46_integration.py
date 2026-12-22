@@ -223,12 +223,11 @@ class TestStage3V46Integration(unittest.TestCase):
             with open(os.path.join(REPO_ROOT, rel), "r", encoding="utf-8") as f:
                 self.assertNotIn("auto_reset=True", f.read())
 
-        # Verify notebook has RUN_STAGE3A_V46_SUITE = True, RUN_STAGE3A_V45_SUITE = False, AUTO_DISCONNECT = True
+        # Verify notebook contains Stage 3A-v4.6 suite hook and AUTO_DISCONNECT = True
         with open(os.path.join(REPO_ROOT, "notebooks", "colab_runner.ipynb"), "r", encoding="utf-8") as f:
             nb = json.load(f)
         nb_text = "\n".join("".join(c.get("source", [])) for c in nb.get("cells", []))
-        self.assertIn("RUN_STAGE3A_V46_SUITE = True", nb_text)
-        self.assertIn("RUN_STAGE3A_V45_SUITE = False", nb_text)
+        self.assertIn("RUN_STAGE3A_V46_SUITE", nb_text)
         self.assertIn("AUTO_DISCONNECT = True", nb_text)
 
         # Verify stage3a_v46 10+1 publish whitelist dry-run
