@@ -231,6 +231,8 @@ def collect_run_artifacts(
         "learning_curve.png": f"{run_id}_learning_curve.png",
         "eval.mp4": f"{run_id}_eval.mp4",
         "keyframes.png": f"{run_id}_keyframes.png",
+        "eval_110m.mp4": f"{run_id}_eval_110m.mp4",
+        "keyframes_110m.png": f"{run_id}_keyframes_110m.png",
     }
     for target_name, fname in specs.items():
         hit = _find_first([(run_subdir, fname), (inbox_dir, fname), (repo_audit_dir, fname)])
@@ -341,13 +343,37 @@ def collect_run_artifacts(
         ("stage3a_v44_d0_r02.json", "diagnose_stage3a_v44_d0_r02.json"),
         ("stage3a_v44_l5_mixed.json", "diagnose_stage3a_v44_l5_mixed.json"),
         ("stage3a_v44_transfer_equivalence.json", "stage3a_v44_transfer_equivalence.json"),
+        ("stage3a_v45_d0.json", "diagnose_stage3a_v45_d0.json"),
+        ("stage3a_v45_oracle.json", "diagnose_stage3a_v45_oracle.json"),
+        ("stage3a_v45_x110.json", "diagnose_stage3a_v45_x110.json"),
+        ("stage3a_v45_transfer_equivalence.json", "stage3a_v45_transfer_equivalence.json"),
     ]:
         hit = _find_first([(run_subdir, src_fname), (inbox_dir, src_fname), (repo_audit_dir, src_fname)])
         if hit:
             found[tgt_name] = hit
 
+    # Stage 3A-v4.5 strict whitelist (9 collected files + manifest.json = 10 required files; 0 PPO iters -> no learning_curve)
+    if run_id.startswith("stage3a_v45"):
+        v45_required = (
+            "summary.json",
+            "stage3a_v45_d0.json",
+            "stage3a_v45_oracle.json",
+            "stage3a_v45_x110.json",
+            "stage3a_v45_transfer_equivalence.json",
+            "eval_110m.mp4",
+            "keyframes_110m.png",
+            "eval.mp4",
+            "keyframes.png",
+        )
+        missing = [k for k in v45_required if k not in found]
+        if missing:
+            raise FileNotFoundError(
+                f"Stage 3A-v4.5 bundle missing required artifact(s) for {run_id}: {missing}"
+            )
+        found = {k: found[k] for k in v45_required}
+
     # Stage 3A-v4.4 strict whitelist (7 collected files + manifest.json = 8 required files)
-    if run_id.startswith("stage3a_v44"):
+    elif run_id.startswith("stage3a_v44"):
         v44_required = (
             "summary.json",
             "stage3a_v44_d0_r02.json",
@@ -558,6 +584,10 @@ def update_main_json_logs(
         "stage3a_v44_d0_r02.json": "diagnose_stage3a_v44_d0_r02.json",
         "stage3a_v44_l5_mixed.json": "diagnose_stage3a_v44_l5_mixed.json",
         "stage3a_v44_transfer_equivalence.json": "stage3a_v44_transfer_equivalence.json",
+        "stage3a_v45_d0.json": "diagnose_stage3a_v45_d0.json",
+        "stage3a_v45_oracle.json": "diagnose_stage3a_v45_oracle.json",
+        "stage3a_v45_x110.json": "diagnose_stage3a_v45_x110.json",
+        "stage3a_v45_transfer_equivalence.json": "stage3a_v45_transfer_equivalence.json",
     }
     for key, dest_fname in mapping.items():
         if key not in artifacts:

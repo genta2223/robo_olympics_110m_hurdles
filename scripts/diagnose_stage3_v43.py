@@ -121,6 +121,9 @@ def build_router_from_preset(
         limbo_to_jump_commit_dx_m=float(preset.get("limbo_to_jump_commit_dx_m", 2.60)),
         limbo_to_jump_blend_time_s=float(preset.get("limbo_to_jump_blend_time_s", 0.12)),
         immediate_return_to_jump=bool(preset.get("immediate_return_to_jump", False)),
+        cruise_recovery_enabled=bool(preset.get("cruise_recovery_enabled", False)),
+        long_gap_threshold_m=float(preset.get("long_gap_threshold_m", 4.0)),
+        recovery_blend_time_s=float(preset.get("recovery_blend_time_s", 0.20)),
     )
 
 
