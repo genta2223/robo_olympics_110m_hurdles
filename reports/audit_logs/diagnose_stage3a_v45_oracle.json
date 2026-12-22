@@ -1,0 +1,765 @@
+{
+  "mode": "v45_counterfactual_oracle",
+  "run_id": "stage3a_v45_x110_20261222_084138",
+  "contact_backend": "multi_proxy_geometry_v3",
+  "solver_contact_verified": false,
+  "return_dx_candidates_m": [
+    1.2,
+    1.4,
+    1.6,
+    1.8,
+    2.0
+  ],
+  "blend_time_s": 0.12,
+  "num_episodes_per_seed": 100,
+  "models": {
+    "L3C_719": {
+      "checkpoint": "model_719.pt",
+      "checkpoint_sha256": "a4a5b9daf5a1932d4a23cc90eabb4f383d08fcbabf6f250f6569083f86ae0f6a",
+      "heights_m": [
+        0.1,
+        0.42,
+        0.1
+      ],
+      "actual_seeds": [
+        41700,
+        41800
+      ],
+      "return_dx_candidates_m": [
+        1.2,
+        1.4,
+        1.6,
+        1.8,
+        2.0
+      ],
+      "pooled": {
+        "num_episodes": 200,
+        "num_actions": 5,
+        "action_labels": [
+          "dx_1.20",
+          "dx_1.40",
+          "dx_1.60",
+          "dx_1.80",
+          "dx_2.00"
+        ],
+        "fixed_best_action": "dx_2.00",
+        "fixed_best": 0.565,
+        "oracle_ovo": 0.71,
+        "gain": 0.145,
+        "fixed_best_fast_action": "dx_1.80",
+        "fixed_best_fast_ovo": 0.345,
+        "oracle_fast_ovo": 0.42,
+        "gain_fast_ovo": 0.075,
+        "fixed_best_safe_action": "dx_2.00",
+        "fixed_best_safe_ovo": 0.565,
+        "oracle_safe_ovo": 0.71,
+        "gain_safe_ovo": 0.145,
+        "per_action": {
+          "dx_1.20": {
+            "ovo": 0.505,
+            "fast_ovo": 0.31,
+            "safe_ovo": 0.505,
+            "fall": 0.01
+          },
+          "dx_1.40": {
+            "ovo": 0.545,
+            "fast_ovo": 0.33,
+            "safe_ovo": 0.545,
+            "fall": 0.01
+          },
+          "dx_1.60": {
+            "ovo": 0.535,
+            "fast_ovo": 0.33,
+            "safe_ovo": 0.535,
+            "fall": 0.02
+          },
+          "dx_1.80": {
+            "ovo": 0.55,
+            "fast_ovo": 0.345,
+            "safe_ovo": 0.55,
+            "fall": 0.03
+          },
+          "dx_2.00": {
+            "ovo": 0.565,
+            "fast_ovo": 0.34,
+            "safe_ovo": 0.565,
+            "fall": 0.015
+          }
+        }
+      },
+      "by_seed": {
+        "41700": {
+          "num_episodes": 100,
+          "num_actions": 5,
+          "action_labels": [
+            "dx_1.20",
+            "dx_1.40",
+            "dx_1.60",
+            "dx_1.80",
+            "dx_2.00"
+          ],
+          "fixed_best_action": "dx_2.00",
+          "fixed_best": 0.6,
+          "oracle_ovo": 0.7,
+          "gain": 0.1,
+          "fixed_best_fast_action": "dx_2.00",
+          "fixed_best_fast_ovo": 0.35,
+          "oracle_fast_ovo": 0.39,
+          "gain_fast_ovo": 0.04,
+          "fixed_best_safe_action": "dx_2.00",
+          "fixed_best_safe_ovo": 0.6,
+          "oracle_safe_ovo": 0.7,
+          "gain_safe_ovo": 0.1,
+          "per_action": {
+            "dx_1.20": {
+              "ovo": 0.52,
+              "fast_ovo": 0.31,
+              "safe_ovo": 0.52,
+              "fall": 0.01
+            },
+            "dx_1.40": {
+              "ovo": 0.54,
+              "fast_ovo": 0.32,
+              "safe_ovo": 0.54,
+              "fall": 0.0
+            },
+            "dx_1.60": {
+              "ovo": 0.52,
+              "fast_ovo": 0.32,
+              "safe_ovo": 0.52,
+              "fall": 0.02
+            },
+            "dx_1.80": {
+              "ovo": 0.55,
+              "fast_ovo": 0.34,
+              "safe_ovo": 0.55,
+              "fall": 0.05
+            },
+            "dx_2.00": {
+              "ovo": 0.6,
+              "fast_ovo": 0.35,
+              "safe_ovo": 0.6,
+              "fall": 0.02
+            }
+          }
+        },
+        "41800": {
+          "num_episodes": 100,
+          "num_actions": 5,
+          "action_labels": [
+            "dx_1.20",
+            "dx_1.40",
+            "dx_1.60",
+            "dx_1.80",
+            "dx_2.00"
+          ],
+          "fixed_best_action": "dx_1.40",
+          "fixed_best": 0.55,
+          "oracle_ovo": 0.72,
+          "gain": 0.17,
+          "fixed_best_fast_action": "dx_1.80",
+          "fixed_best_fast_ovo": 0.35,
+          "oracle_fast_ovo": 0.45,
+          "gain_fast_ovo": 0.1,
+          "fixed_best_safe_action": "dx_1.40",
+          "fixed_best_safe_ovo": 0.55,
+          "oracle_safe_ovo": 0.72,
+          "gain_safe_ovo": 0.17,
+          "per_action": {
+            "dx_1.20": {
+              "ovo": 0.49,
+              "fast_ovo": 0.31,
+              "safe_ovo": 0.49,
+              "fall": 0.01
+            },
+            "dx_1.40": {
+              "ovo": 0.55,
+              "fast_ovo": 0.34,
+              "safe_ovo": 0.55,
+              "fall": 0.02
+            },
+            "dx_1.60": {
+              "ovo": 0.55,
+              "fast_ovo": 0.34,
+              "safe_ovo": 0.55,
+              "fall": 0.02
+            },
+            "dx_1.80": {
+              "ovo": 0.55,
+              "fast_ovo": 0.35,
+              "safe_ovo": 0.55,
+              "fall": 0.01
+            },
+            "dx_2.00": {
+              "ovo": 0.53,
+              "fast_ovo": 0.33,
+              "safe_ovo": 0.53,
+              "fall": 0.01
+            }
+          }
+        }
+      }
+    },
+    "L4C_best": {
+      "checkpoint": "model_best.pt",
+      "checkpoint_sha256": "5273d1dd24dacf64d8ae8272d942cf8c52dad91a45da4ef9b1cd4f919ad6de7b",
+      "heights_m": [
+        0.1,
+        0.42,
+        0.1
+      ],
+      "actual_seeds": [
+        42300,
+        42400
+      ],
+      "return_dx_candidates_m": [
+        1.2,
+        1.4,
+        1.6,
+        1.8,
+        2.0
+      ],
+      "pooled": {
+        "num_episodes": 200,
+        "num_actions": 5,
+        "action_labels": [
+          "dx_1.20",
+          "dx_1.40",
+          "dx_1.60",
+          "dx_1.80",
+          "dx_2.00"
+        ],
+        "fixed_best_action": "dx_1.80",
+        "fixed_best": 0.575,
+        "oracle_ovo": 0.75,
+        "gain": 0.175,
+        "fixed_best_fast_action": "dx_1.80",
+        "fixed_best_fast_ovo": 0.26,
+        "oracle_fast_ovo": 0.325,
+        "gain_fast_ovo": 0.065,
+        "fixed_best_safe_action": "dx_1.80",
+        "fixed_best_safe_ovo": 0.575,
+        "oracle_safe_ovo": 0.75,
+        "gain_safe_ovo": 0.175,
+        "per_action": {
+          "dx_1.20": {
+            "ovo": 0.535,
+            "fast_ovo": 0.22,
+            "safe_ovo": 0.535,
+            "fall": 0.02
+          },
+          "dx_1.40": {
+            "ovo": 0.565,
+            "fast_ovo": 0.23,
+            "safe_ovo": 0.565,
+            "fall": 0.0
+          },
+          "dx_1.60": {
+            "ovo": 0.51,
+            "fast_ovo": 0.215,
+            "safe_ovo": 0.51,
+            "fall": 0.01
+          },
+          "dx_1.80": {
+            "ovo": 0.575,
+            "fast_ovo": 0.26,
+            "safe_ovo": 0.575,
+            "fall": 0.015
+          },
+          "dx_2.00": {
+            "ovo": 0.53,
+            "fast_ovo": 0.22,
+            "safe_ovo": 0.53,
+            "fall": 0.015
+          }
+        }
+      },
+      "by_seed": {
+        "42300": {
+          "num_episodes": 100,
+          "num_actions": 5,
+          "action_labels": [
+            "dx_1.20",
+            "dx_1.40",
+            "dx_1.60",
+            "dx_1.80",
+            "dx_2.00"
+          ],
+          "fixed_best_action": "dx_1.80",
+          "fixed_best": 0.57,
+          "oracle_ovo": 0.73,
+          "gain": 0.16,
+          "fixed_best_fast_action": "dx_1.80",
+          "fixed_best_fast_ovo": 0.28,
+          "oracle_fast_ovo": 0.33,
+          "gain_fast_ovo": 0.05,
+          "fixed_best_safe_action": "dx_1.80",
+          "fixed_best_safe_ovo": 0.57,
+          "oracle_safe_ovo": 0.73,
+          "gain_safe_ovo": 0.16,
+          "per_action": {
+            "dx_1.20": {
+              "ovo": 0.48,
+              "fast_ovo": 0.19,
+              "safe_ovo": 0.48,
+              "fall": 0.02
+            },
+            "dx_1.40": {
+              "ovo": 0.53,
+              "fast_ovo": 0.23,
+              "safe_ovo": 0.53,
+              "fall": 0.0
+            },
+            "dx_1.60": {
+              "ovo": 0.45,
+              "fast_ovo": 0.2,
+              "safe_ovo": 0.45,
+              "fall": 0.0
+            },
+            "dx_1.80": {
+              "ovo": 0.57,
+              "fast_ovo": 0.28,
+              "safe_ovo": 0.57,
+              "fall": 0.03
+            },
+            "dx_2.00": {
+              "ovo": 0.5,
+              "fast_ovo": 0.23,
+              "safe_ovo": 0.5,
+              "fall": 0.0
+            }
+          }
+        },
+        "42400": {
+          "num_episodes": 100,
+          "num_actions": 5,
+          "action_labels": [
+            "dx_1.20",
+            "dx_1.40",
+            "dx_1.60",
+            "dx_1.80",
+            "dx_2.00"
+          ],
+          "fixed_best_action": "dx_1.40",
+          "fixed_best": 0.6,
+          "oracle_ovo": 0.77,
+          "gain": 0.17,
+          "fixed_best_fast_action": "dx_1.20",
+          "fixed_best_fast_ovo": 0.25,
+          "oracle_fast_ovo": 0.32,
+          "gain_fast_ovo": 0.07,
+          "fixed_best_safe_action": "dx_1.40",
+          "fixed_best_safe_ovo": 0.6,
+          "oracle_safe_ovo": 0.77,
+          "gain_safe_ovo": 0.17,
+          "per_action": {
+            "dx_1.20": {
+              "ovo": 0.59,
+              "fast_ovo": 0.25,
+              "safe_ovo": 0.59,
+              "fall": 0.02
+            },
+            "dx_1.40": {
+              "ovo": 0.6,
+              "fast_ovo": 0.23,
+              "safe_ovo": 0.6,
+              "fall": 0.0
+            },
+            "dx_1.60": {
+              "ovo": 0.57,
+              "fast_ovo": 0.23,
+              "safe_ovo": 0.57,
+              "fall": 0.02
+            },
+            "dx_1.80": {
+              "ovo": 0.58,
+              "fast_ovo": 0.24,
+              "safe_ovo": 0.58,
+              "fall": 0.0
+            },
+            "dx_2.00": {
+              "ovo": 0.56,
+              "fast_ovo": 0.21,
+              "safe_ovo": 0.56,
+              "fall": 0.03
+            }
+          }
+        }
+      }
+    },
+    "L5C_785": {
+      "checkpoint": "model_785.pt",
+      "checkpoint_sha256": "cd99d600e9543409afeec8d13b85a89368b886e6f99fd69e6e7f59422f6bdf5d",
+      "heights_m": [
+        0.1,
+        0.42,
+        0.1
+      ],
+      "actual_seeds": [
+        42300,
+        42400
+      ],
+      "return_dx_candidates_m": [
+        1.2,
+        1.4,
+        1.6,
+        1.8,
+        2.0
+      ],
+      "pooled": {
+        "num_episodes": 200,
+        "num_actions": 5,
+        "action_labels": [
+          "dx_1.20",
+          "dx_1.40",
+          "dx_1.60",
+          "dx_1.80",
+          "dx_2.00"
+        ],
+        "fixed_best_action": "dx_1.20",
+        "fixed_best": 0.61,
+        "oracle_ovo": 0.78,
+        "gain": 0.17,
+        "fixed_best_fast_action": "dx_1.20",
+        "fixed_best_fast_ovo": 0.24,
+        "oracle_fast_ovo": 0.295,
+        "gain_fast_ovo": 0.055,
+        "fixed_best_safe_action": "dx_1.20",
+        "fixed_best_safe_ovo": 0.61,
+        "oracle_safe_ovo": 0.78,
+        "gain_safe_ovo": 0.17,
+        "per_action": {
+          "dx_1.20": {
+            "ovo": 0.61,
+            "fast_ovo": 0.24,
+            "safe_ovo": 0.61,
+            "fall": 0.02
+          },
+          "dx_1.40": {
+            "ovo": 0.56,
+            "fast_ovo": 0.21,
+            "safe_ovo": 0.56,
+            "fall": 0.03
+          },
+          "dx_1.60": {
+            "ovo": 0.49,
+            "fast_ovo": 0.205,
+            "safe_ovo": 0.49,
+            "fall": 0.005
+          },
+          "dx_1.80": {
+            "ovo": 0.61,
+            "fast_ovo": 0.215,
+            "safe_ovo": 0.61,
+            "fall": 0.03
+          },
+          "dx_2.00": {
+            "ovo": 0.575,
+            "fast_ovo": 0.21,
+            "safe_ovo": 0.575,
+            "fall": 0.0
+          }
+        }
+      },
+      "by_seed": {
+        "42300": {
+          "num_episodes": 100,
+          "num_actions": 5,
+          "action_labels": [
+            "dx_1.20",
+            "dx_1.40",
+            "dx_1.60",
+            "dx_1.80",
+            "dx_2.00"
+          ],
+          "fixed_best_action": "dx_1.20",
+          "fixed_best": 0.64,
+          "oracle_ovo": 0.83,
+          "gain": 0.19,
+          "fixed_best_fast_action": "dx_1.20",
+          "fixed_best_fast_ovo": 0.27,
+          "oracle_fast_ovo": 0.31,
+          "gain_fast_ovo": 0.04,
+          "fixed_best_safe_action": "dx_1.20",
+          "fixed_best_safe_ovo": 0.64,
+          "oracle_safe_ovo": 0.83,
+          "gain_safe_ovo": 0.19,
+          "per_action": {
+            "dx_1.20": {
+              "ovo": 0.64,
+              "fast_ovo": 0.27,
+              "safe_ovo": 0.64,
+              "fall": 0.02
+            },
+            "dx_1.40": {
+              "ovo": 0.59,
+              "fast_ovo": 0.23,
+              "safe_ovo": 0.59,
+              "fall": 0.03
+            },
+            "dx_1.60": {
+              "ovo": 0.49,
+              "fast_ovo": 0.23,
+              "safe_ovo": 0.49,
+              "fall": 0.0
+            },
+            "dx_1.80": {
+              "ovo": 0.63,
+              "fast_ovo": 0.23,
+              "safe_ovo": 0.63,
+              "fall": 0.03
+            },
+            "dx_2.00": {
+              "ovo": 0.59,
+              "fast_ovo": 0.23,
+              "safe_ovo": 0.59,
+              "fall": 0.0
+            }
+          }
+        },
+        "42400": {
+          "num_episodes": 100,
+          "num_actions": 5,
+          "action_labels": [
+            "dx_1.20",
+            "dx_1.40",
+            "dx_1.60",
+            "dx_1.80",
+            "dx_2.00"
+          ],
+          "fixed_best_action": "dx_1.80",
+          "fixed_best": 0.59,
+          "oracle_ovo": 0.73,
+          "gain": 0.14,
+          "fixed_best_fast_action": "dx_1.20",
+          "fixed_best_fast_ovo": 0.21,
+          "oracle_fast_ovo": 0.28,
+          "gain_fast_ovo": 0.07,
+          "fixed_best_safe_action": "dx_1.80",
+          "fixed_best_safe_ovo": 0.59,
+          "oracle_safe_ovo": 0.73,
+          "gain_safe_ovo": 0.14,
+          "per_action": {
+            "dx_1.20": {
+              "ovo": 0.58,
+              "fast_ovo": 0.21,
+              "safe_ovo": 0.58,
+              "fall": 0.02
+            },
+            "dx_1.40": {
+              "ovo": 0.53,
+              "fast_ovo": 0.19,
+              "safe_ovo": 0.53,
+              "fall": 0.03
+            },
+            "dx_1.60": {
+              "ovo": 0.49,
+              "fast_ovo": 0.18,
+              "safe_ovo": 0.49,
+              "fall": 0.01
+            },
+            "dx_1.80": {
+              "ovo": 0.59,
+              "fast_ovo": 0.2,
+              "safe_ovo": 0.59,
+              "fall": 0.03
+            },
+            "dx_2.00": {
+              "ovo": 0.56,
+              "fast_ovo": 0.19,
+              "safe_ovo": 0.56,
+              "fall": 0.0
+            }
+          }
+        }
+      }
+    },
+    "L5C_790": {
+      "checkpoint": "model_790.pt",
+      "checkpoint_sha256": "5e8601bda0833f24352bbe00f82f36545b23954983fe90e22b746a8a83115b44",
+      "heights_m": [
+        0.1,
+        0.42,
+        0.1
+      ],
+      "actual_seeds": [
+        42300,
+        42400
+      ],
+      "return_dx_candidates_m": [
+        1.2,
+        1.4,
+        1.6,
+        1.8,
+        2.0
+      ],
+      "pooled": {
+        "num_episodes": 200,
+        "num_actions": 5,
+        "action_labels": [
+          "dx_1.20",
+          "dx_1.40",
+          "dx_1.60",
+          "dx_1.80",
+          "dx_2.00"
+        ],
+        "fixed_best_action": "dx_1.80",
+        "fixed_best": 0.545,
+        "oracle_ovo": 0.72,
+        "gain": 0.175,
+        "fixed_best_fast_action": "dx_1.60",
+        "fixed_best_fast_ovo": 0.22,
+        "oracle_fast_ovo": 0.28,
+        "gain_fast_ovo": 0.06,
+        "fixed_best_safe_action": "dx_1.80",
+        "fixed_best_safe_ovo": 0.545,
+        "oracle_safe_ovo": 0.72,
+        "gain_safe_ovo": 0.175,
+        "per_action": {
+          "dx_1.20": {
+            "ovo": 0.485,
+            "fast_ovo": 0.19,
+            "safe_ovo": 0.485,
+            "fall": 0.015
+          },
+          "dx_1.40": {
+            "ovo": 0.5,
+            "fast_ovo": 0.195,
+            "safe_ovo": 0.5,
+            "fall": 0.015
+          },
+          "dx_1.60": {
+            "ovo": 0.49,
+            "fast_ovo": 0.22,
+            "safe_ovo": 0.49,
+            "fall": 0.03
+          },
+          "dx_1.80": {
+            "ovo": 0.545,
+            "fast_ovo": 0.21,
+            "safe_ovo": 0.545,
+            "fall": 0.02
+          },
+          "dx_2.00": {
+            "ovo": 0.49,
+            "fast_ovo": 0.19,
+            "safe_ovo": 0.49,
+            "fall": 0.015
+          }
+        }
+      },
+      "by_seed": {
+        "42300": {
+          "num_episodes": 100,
+          "num_actions": 5,
+          "action_labels": [
+            "dx_1.20",
+            "dx_1.40",
+            "dx_1.60",
+            "dx_1.80",
+            "dx_2.00"
+          ],
+          "fixed_best_action": "dx_1.80",
+          "fixed_best": 0.52,
+          "oracle_ovo": 0.69,
+          "gain": 0.17,
+          "fixed_best_fast_action": "dx_1.20",
+          "fixed_best_fast_ovo": 0.2,
+          "oracle_fast_ovo": 0.24,
+          "gain_fast_ovo": 0.04,
+          "fixed_best_safe_action": "dx_1.80",
+          "fixed_best_safe_ovo": 0.52,
+          "oracle_safe_ovo": 0.69,
+          "gain_safe_ovo": 0.17,
+          "per_action": {
+            "dx_1.20": {
+              "ovo": 0.42,
+              "fast_ovo": 0.2,
+              "safe_ovo": 0.42,
+              "fall": 0.02
+            },
+            "dx_1.40": {
+              "ovo": 0.45,
+              "fast_ovo": 0.17,
+              "safe_ovo": 0.45,
+              "fall": 0.01
+            },
+            "dx_1.60": {
+              "ovo": 0.45,
+              "fast_ovo": 0.2,
+              "safe_ovo": 0.45,
+              "fall": 0.03
+            },
+            "dx_1.80": {
+              "ovo": 0.52,
+              "fast_ovo": 0.17,
+              "safe_ovo": 0.52,
+              "fall": 0.02
+            },
+            "dx_2.00": {
+              "ovo": 0.46,
+              "fast_ovo": 0.18,
+              "safe_ovo": 0.46,
+              "fall": 0.01
+            }
+          }
+        },
+        "42400": {
+          "num_episodes": 100,
+          "num_actions": 5,
+          "action_labels": [
+            "dx_1.20",
+            "dx_1.40",
+            "dx_1.60",
+            "dx_1.80",
+            "dx_2.00"
+          ],
+          "fixed_best_action": "dx_1.80",
+          "fixed_best": 0.57,
+          "oracle_ovo": 0.75,
+          "gain": 0.18,
+          "fixed_best_fast_action": "dx_1.80",
+          "fixed_best_fast_ovo": 0.25,
+          "oracle_fast_ovo": 0.32,
+          "gain_fast_ovo": 0.07,
+          "fixed_best_safe_action": "dx_1.80",
+          "fixed_best_safe_ovo": 0.57,
+          "oracle_safe_ovo": 0.75,
+          "gain_safe_ovo": 0.18,
+          "per_action": {
+            "dx_1.20": {
+              "ovo": 0.55,
+              "fast_ovo": 0.18,
+              "safe_ovo": 0.55,
+              "fall": 0.01
+            },
+            "dx_1.40": {
+              "ovo": 0.55,
+              "fast_ovo": 0.22,
+              "safe_ovo": 0.55,
+              "fall": 0.02
+            },
+            "dx_1.60": {
+              "ovo": 0.53,
+              "fast_ovo": 0.24,
+              "safe_ovo": 0.53,
+              "fall": 0.03
+            },
+            "dx_1.80": {
+              "ovo": 0.57,
+              "fast_ovo": 0.25,
+              "safe_ovo": 0.57,
+              "fall": 0.02
+            },
+            "dx_2.00": {
+              "ovo": 0.52,
+              "fast_ovo": 0.2,
+              "safe_ovo": 0.52,
+              "fall": 0.02
+            }
+          }
+        }
+      }
+    }
+  }
+}
