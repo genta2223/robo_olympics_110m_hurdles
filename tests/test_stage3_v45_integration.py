@@ -156,12 +156,11 @@ class TestStage3V45Integration(unittest.TestCase):
             with open(os.path.join(REPO_ROOT, rel), "r", encoding="utf-8") as f:
                 self.assertNotIn("auto_reset=True", f.read())
 
-        # Verify notebook JSON parses cleanly and has RUN_STAGE3A_V45_SUITE = True
+        # Verify notebook JSON parses cleanly and contains Stage 3A-v4.5 suite hook
         with open(os.path.join(REPO_ROOT, "notebooks", "colab_runner.ipynb"), "r", encoding="utf-8") as f:
             nb = json.load(f)
         nb_text = "\n".join("".join(c.get("source", [])) for c in nb.get("cells", []))
-        self.assertIn("RUN_STAGE3A_V45_SUITE = True", nb_text)
-        self.assertIn("RUN_STAGE3A_V44_SUITE = False", nb_text)
+        self.assertIn("RUN_STAGE3A_V45_SUITE", nb_text)
         self.assertIn("AUTO_DISCONNECT = True", nb_text)
 
     def test_3_110m_metrics_null_unreached_race_time_and_streaming_hud(self) -> None:

@@ -186,6 +186,9 @@ class HurdleEnv:
         env_cfg = cfg["env"]
         self.spacing_sampling_cfg: Dict[str, Any] = dict(env_cfg.get("spacing_sampling", {}))
         self.use_spacing_sampling = bool(use_spacing_sampling and self.spacing_sampling_cfg.get("enabled", False))
+        # Stage 3A-v4.6: Optional non-destructive short/long approach & spacing layout mixture
+        self.long_approach_mixture_cfg: Dict[str, Any] = dict(env_cfg.get("long_approach_mixture", {}) or {})
+        self.use_long_approach_mixture = bool(self.long_approach_mixture_cfg.get("enabled", False))
         track_cfg = cfg["track"]
         eval_cfg = cfg.get("eval", {})
 
@@ -2266,6 +2269,41 @@ class HurdleEnv:
         x3 = x2 + d23
         return torch.stack([x1, x2, x3], dim=1)
 
+    def sample_long_approach_positions(self, n_reset: int) -> torch.Tensor:
+        """Sample per-env hurdle X layouts from configured short/long approach mixture + uniform jitter."""
+        H = self.num_hurdles
+        cfg = getattr(self, "long_approach_mixture_cfg", {}) or {}
+        layouts = list(cfg.get("layouts", []))
+        jitter_m = max(0.0, float(cfg.get("jitter_m", 0.0)))
+        if not layouts:
+            return self.hurdle_x_tensor.unsqueeze(0).repeat(n_reset, 1)
+
+        probs = [max(0.0, float(item.get("prob", 1.0))) for item in layouts]
+        p_sum = sum(probs)
+        if p_sum <= 0.0:
+            probs = [1.0 / len(layouts)] * len(layouts)
+        else:
+            probs = [p / p_sum for p in probs]
+
+        cdf = torch.cumsum(torch.tensor(probs, device=self.device, dtype=torch.float32), dim=0)
+        u = torch.rand((n_reset,), device=self.device, dtype=torch.float32)
+        out = torch.zeros((n_reset, H), device=self.device, dtype=torch.float32)
+        assigned = torch.zeros((n_reset,), device=self.device, dtype=torch.bool)
+        for idx, item in enumerate(layouts):
+            pos_list = list(item.get("positions_m", []))
+            if len(pos_list) != H:
+                raise ValueError(
+                    f"long_approach_mixture layout[{idx}] length ({len(pos_list)}) != num_hurdles ({H})."
+                )
+            pick = (~assigned) & ((u <= cdf[idx]) if idx < len(layouts) - 1 else torch.ones_like(assigned))
+            if bool(pick.any().item()):
+                out[pick] = torch.tensor(pos_list, device=self.device, dtype=torch.float32)
+                assigned |= pick
+
+        if jitter_m > 0.0:
+            out = out + (torch.rand((n_reset, H), device=self.device, dtype=torch.float32) * 2.0 - 1.0) * jitter_m
+        return out
+
     def reset_idx(self, envs_idx: torch.Tensor) -> None:
         if len(envs_idx) == 0:
             return
@@ -2311,7 +2349,9 @@ class HurdleEnv:
             raise ValueError("Absolute-position mixture is single-hurdle only.")
 
         sampled_multi3_x: Optional[torch.Tensor] = None
-        if getattr(self, "use_spacing_sampling", False):
+        if getattr(self, "use_long_approach_mixture", False) and self.num_hurdles > 0:
+            sampled_multi3_x = self.sample_long_approach_positions(n_reset)
+        elif getattr(self, "use_spacing_sampling", False):
             sampled_multi3_x = self.sample_multi3_positions(n_reset)
 
         sampled_bar_top: Optional[torch.Tensor] = None

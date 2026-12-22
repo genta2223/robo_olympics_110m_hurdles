@@ -430,6 +430,7 @@ class StreamingVideoRecorder:
         self.max_keyframe_buffer = max(12, int(max_keyframe_buffer))
         self.frame_count = 0
         self.sampled_frames: List[np.ndarray] = []
+        self.sampled_meta: List[Tuple[int, float]] = []  # (orig_frame_id, race_time_s)
         self._writer: Any = None
         self._backend: str = "none"
         self._frames_in_ram: List[np.ndarray] = []
@@ -458,7 +459,7 @@ class StreamingVideoRecorder:
         except Exception:
             self._backend = "fallback_ram"
 
-    def append_frame(self, rgb_frame: np.ndarray) -> None:
+    def append_frame(self, rgb_frame: np.ndarray, race_time_s: Optional[float] = None) -> None:
         arr = np.asarray(rgb_frame, dtype=np.uint8)
         if self.stream_write:
             if self._backend == "imageio" and self._writer is not None:
@@ -477,11 +478,14 @@ class StreamingVideoRecorder:
         else:
             self._frames_in_ram.append(arr)
 
-        # Keep a tiny bounded sample for 12-panel keyframes without storing all 5000 frames
+        # Keep a tiny bounded sample + exact (orig_frame_id, race_time_s) for 12-panel keyframes (B37-01)
         if self.frame_count % self.keyframe_stride == 0:
+            t_val = float(race_time_s) if race_time_s is not None else (self.frame_count / max(self.fps, 1.0))
             self.sampled_frames.append(arr)
+            self.sampled_meta.append((int(self.frame_count), t_val))
             if len(self.sampled_frames) > self.max_keyframe_buffer:
                 self.sampled_frames = self.sampled_frames[::2]
+                self.sampled_meta = self.sampled_meta[::2]
                 self.keyframe_stride *= 2
         self.frame_count += 1
 
@@ -498,6 +502,59 @@ class StreamingVideoRecorder:
             imageio.mimsave(self.output_path, self._frames_in_ram, fps=self.fps)
             self._frames_in_ram.clear()
         return self.frame_count
+
+
+def format_110m_keyframe_title(orig_frame_id: int, race_time_s: float) -> str:
+    """Format exact original frame index and race time label for 110m keyframe panels (B37-01)."""
+    return f"t={max(0.0, float(race_time_s)):.2f}s (f={int(orig_frame_id)})"
+
+
+def save_110m_keyframes_grid(
+    frames: Sequence[np.ndarray],
+    frame_meta: Sequence[Tuple[int, float]],
+    png_path: str,
+    run_id: str,
+    num_frames: int = 12,
+    cols: int = 4,
+) -> Tuple[bool, List[str]]:
+    """Save a 12-panel keyframe contact-sheet PNG using exact original frame_id and race_time_s (B37-01)."""
+    if not frames or len(frames) != len(frame_meta):
+        return False, []
+    try:
+        import math
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+
+        n_total = len(frames)
+        k = min(max(1, int(num_frames)), n_total)
+        indices = np.linspace(0, n_total - 1, k, dtype=int).tolist()
+        n_cols = min(int(cols), k)
+        n_rows = int(math.ceil(k / n_cols))
+
+        fig, axes = plt.subplots(n_rows, n_cols, figsize=(3.6 * n_cols, 2.7 * n_rows), dpi=120)
+        axes_arr = np.atleast_1d(axes).ravel()
+        titles: List[str] = []
+        for ax_idx, ax in enumerate(axes_arr):
+            if ax_idx < len(indices):
+                s_idx = indices[ax_idx]
+                orig_f, race_t = frame_meta[s_idx]
+                title = format_110m_keyframe_title(orig_f, race_t)
+                titles.append(title)
+                ax.imshow(frames[s_idx])
+                ax.set_title(title, fontsize=8)
+            ax.axis("off")
+
+        fig.suptitle(f"Keyframes 110m | {run_id}", fontsize=10)
+        fig.tight_layout()
+        os.makedirs(os.path.dirname(os.path.abspath(png_path)), exist_ok=True)
+        fig.savefig(png_path)
+        plt.close(fig)
+        return True, titles
+    except Exception as exc:
+        print(f"[eval_110m] WARNING: Failed to generate 110m keyframes PNG ({png_path}): {exc}")
+        return False, []
 
 
 def _format_next_label(
@@ -549,6 +606,7 @@ def record_110m_hud_video(
     best_meta: Dict[str, Any] = {}
     best_tmp_mp4: Optional[str] = None
     best_kf_samples: List[np.ndarray] = []
+    best_kf_meta: List[Tuple[int, float]] = []
 
     with tempfile.TemporaryDirectory(prefix="x110_rec_") as tmp_dir:
         for attempt in range(max_attempts):
@@ -608,7 +666,7 @@ def record_110m_hud_video(
                         total_hurdles=len(heights_m),
                         next_label=next_lbl,
                     )
-                    recorder.append_frame(hud_frame)
+                    recorder.append_frame(hud_frame, race_time_s=race_t_now)
                 done = bool(dones[0].item())
 
             n_frames = recorder.close()
@@ -666,6 +724,7 @@ def record_110m_hud_video(
                 best_tmp_mp4 = tmp_mp4
                 best_meta = meta
                 best_kf_samples = list(recorder.sampled_frames)
+                best_kf_meta = list(recorder.sampled_meta)
             elif os.path.exists(tmp_mp4):
                 os.remove(tmp_mp4)
 
@@ -683,9 +742,12 @@ def record_110m_hud_video(
             raise RuntimeError(f"Failed to write non-empty 110m MP4 video: {mp4_path}")
 
         if best_kf_samples:
-            ok_kf = save_keyframes_grid(best_kf_samples, keyframes_path, run_id=run_id, video_fps=int(fps), num_frames=12)
+            ok_kf, kf_titles = save_110m_keyframes_grid(
+                best_kf_samples, best_kf_meta, keyframes_path, run_id=run_id, num_frames=12
+            )
             if not ok_kf or not os.path.exists(keyframes_path) or os.path.getsize(keyframes_path) == 0:
                 raise RuntimeError(f"Failed to generate 110m keyframes PNG: {keyframes_path}")
+            best_meta["keyframe_labels"] = kf_titles
 
     best_meta["video_path"] = mp4_path
     best_meta["keyframes_path"] = keyframes_path

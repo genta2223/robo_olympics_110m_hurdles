@@ -347,13 +347,38 @@ def collect_run_artifacts(
         ("stage3a_v45_oracle.json", "diagnose_stage3a_v45_oracle.json"),
         ("stage3a_v45_x110.json", "diagnose_stage3a_v45_x110.json"),
         ("stage3a_v45_transfer_equivalence.json", "stage3a_v45_transfer_equivalence.json"),
+        ("stage3a_v46_r1a.json", "diagnose_stage3a_v46_r1a.json"),
+        ("stage3a_v46_jump_ablation.json", "diagnose_stage3a_v46_jump_ablation.json"),
+        ("stage3a_v46_x110.json", "diagnose_stage3a_v46_x110.json"),
+        ("stage3a_v46_transfer_equivalence.json", "stage3a_v46_transfer_equivalence.json"),
     ]:
         hit = _find_first([(run_subdir, src_fname), (inbox_dir, src_fname), (repo_audit_dir, src_fname)])
         if hit:
             found[tgt_name] = hit
 
+    # Stage 3A-v4.6 strict whitelist (10 collected files + manifest.json = 11 required files)
+    if run_id.startswith("stage3a_v46"):
+        v46_required = (
+            "summary.json",
+            "stage3a_v46_r1a.json",
+            "stage3a_v46_jump_ablation.json",
+            "stage3a_v46_x110.json",
+            "stage3a_v46_transfer_equivalence.json",
+            "learning_curve.png",
+            "eval_110m.mp4",
+            "keyframes_110m.png",
+            "eval.mp4",
+            "keyframes.png",
+        )
+        missing = [k for k in v46_required if k not in found]
+        if missing:
+            raise FileNotFoundError(
+                f"Stage 3A-v4.6 bundle missing required artifact(s) for {run_id}: {missing}"
+            )
+        found = {k: found[k] for k in v46_required}
+
     # Stage 3A-v4.5 strict whitelist (9 collected files + manifest.json = 10 required files; 0 PPO iters -> no learning_curve)
-    if run_id.startswith("stage3a_v45"):
+    elif run_id.startswith("stage3a_v45"):
         v45_required = (
             "summary.json",
             "stage3a_v45_d0.json",
@@ -588,6 +613,10 @@ def update_main_json_logs(
         "stage3a_v45_oracle.json": "diagnose_stage3a_v45_oracle.json",
         "stage3a_v45_x110.json": "diagnose_stage3a_v45_x110.json",
         "stage3a_v45_transfer_equivalence.json": "stage3a_v45_transfer_equivalence.json",
+        "stage3a_v46_r1a.json": "diagnose_stage3a_v46_r1a.json",
+        "stage3a_v46_jump_ablation.json": "diagnose_stage3a_v46_jump_ablation.json",
+        "stage3a_v46_x110.json": "diagnose_stage3a_v46_x110.json",
+        "stage3a_v46_transfer_equivalence.json": "stage3a_v46_transfer_equivalence.json",
     }
     for key, dest_fname in mapping.items():
         if key not in artifacts:

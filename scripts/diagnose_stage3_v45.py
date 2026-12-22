@@ -375,6 +375,7 @@ def main() -> None:
         # 1. V45-D0 Cross-Comparison: 5 candidates x (T0_180_012, T4_200_012) x ([0.10,0.42,0.10], [0.10,0.46,0.10])
         d0_results: Dict[str, Any] = {}
         best_d0_name = "L5C_785"
+        best_d0_preset = V45_D0_ROUTER_PRESETS[0]["name"]
         best_d0_score: Tuple[float, float] = (-1.0, -1.0)
 
         for cname in ("L3C_719", "L4C_best", "L5C_785", "L5C_790", "L5V_best"):
@@ -416,11 +417,12 @@ def main() -> None:
                     "mean_m46_ovo": round(mean_m46_ovo, 4),
                     "mean_m46_fast_ovo": round(mean_m46_fast, 4),
                 }
-                if pname == "T4_200_012":
-                    sc = (mean_m42_ovo, mean_m42_fast)
-                    if sc > best_d0_score:
-                        best_d0_score = sc
-                        best_d0_name = cname
+                # B37-02 fix: select best candidate across BOTH T0 and T4 presets (not T4-only)
+                sc = (mean_m42_ovo, mean_m42_fast)
+                if sc > best_d0_score:
+                    best_d0_score = sc
+                    best_d0_name = cname
+                    best_d0_preset = pname
 
             d0_results[cname] = {
                 "checkpoint": os.path.basename(cpath),
@@ -436,11 +438,12 @@ def main() -> None:
             "num_episodes_per_seed": int(args.num_episodes),
             "router_presets": V45_D0_ROUTER_PRESETS,
             "best_d0_candidate": best_d0_name,
+            "best_d0_preset": best_d0_preset,
             "results": d0_results,
         }
         _atomic_write_json(args.output_d0_json, d0_report)
         _copy_to_inbox([args.output_d0_json], args.audit_inbox_dir)
-        print(f"[V45-D0] Best candidate on T4_200_012 m42: {best_d0_name}", flush=True)
+        print(f"[V45-D0] Best candidate across T0/T4 on m42: {best_d0_name} x {best_d0_preset}", flush=True)
 
         # 2. V45-Oracle: Counterfactual 5-action return-distance upper bound
         oracle_results: Dict[str, Any] = {}
