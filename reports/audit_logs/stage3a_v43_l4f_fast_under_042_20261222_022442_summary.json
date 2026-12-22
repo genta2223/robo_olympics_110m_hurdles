@@ -1,0 +1,265 @@
+{
+  "run_id": "stage3a_v43_l4f_fast_under_042_20261222_022442",
+  "stage": "stage3a_v43_l4f_fast_under_042",
+  "selected_limbo": "L4F_model_730.pt",
+  "selection_status": "DEVELOPMENT_ONLY",
+  "router_preset": {
+    "name": "R0_baseline",
+    "jump_to_limbo_commit_dx_m": 1.8,
+    "jump_to_limbo_blend_time_s": 0.12,
+    "limbo_to_jump_commit_dx_m": 1.8,
+    "limbo_to_jump_blend_time_s": 0.12,
+    "immediate_return_to_jump": false
+  },
+  "recording_status": "complete",
+  "contact_backend": "multi_proxy_geometry_v3",
+  "solver_contact_verified": false,
+  "router_mixed_results": {
+    "red_010_x3": {
+      "heights_m": [
+        0.1,
+        0.1,
+        0.1
+      ],
+      "num_episodes": 100,
+      "goal_rate": 0.0,
+      "clean_rate": 0.0,
+      "over_rate": 0.0,
+      "under_v4_local_rate": 0.0,
+      "fast_under_finish_rate": 0.0,
+      "fast_under_all_slots_rate": 0.0,
+      "fast_blue_finish_rate": null,
+      "over_under_over_finish_rate": 0.0,
+      "fast_ovo_finish_rate": null,
+      "per_hurdle_over_rates": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "per_hurdle_under_rates": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "per_hurdle_contact_rates": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "physical_bar_contact_rate": 0.0,
+      "physical_post_contact_rate": 0.0,
+      "median_successful_under_speed_retention": null,
+      "mean_successful_under_cross_vx": null,
+      "successful_under_speed_sample_count": 0,
+      "exclusive_terminal_counts": {
+        "goal": 78,
+        "physical_fall": 1,
+        "bar_contact": 20,
+        "post_contact": 0,
+        "bypass": 1,
+        "stall": 0,
+        "timeout": 0,
+        "missed_crossing": 0,
+        "invalid_finish": 0,
+        "out_of_lane": 0,
+        "other": 0
+      },
+      "exclusive_terminal_rates": {
+        "goal": 0.78,
+        "physical_fall": 0.01,
+        "bar_contact": 0.2,
+        "post_contact": 0.0,
+        "bypass": 0.01,
+        "stall": 0.0,
+        "timeout": 0.0,
+        "missed_crossing": 0.0,
+        "invalid_finish": 0.0,
+        "out_of_lane": 0.0,
+        "other": 0.0
+      }
+    },
+    "mixed_010_046_010": {
+      "heights_m": [
+        0.1,
+        0.46,
+        0.1
+      ],
+      "num_episodes": 100,
+      "goal_rate": 0.0,
+      "clean_rate": 0.0,
+      "over_rate": 0.0,
+      "under_v4_local_rate": 0.0,
+      "fast_under_finish_rate": 0.0,
+      "fast_under_all_slots_rate": 0.0,
+      "fast_blue_finish_rate": 0.0,
+      "over_under_over_finish_rate": 0.0,
+      "fast_ovo_finish_rate": 0.0,
+      "per_hurdle_over_rates": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "per_hurdle_under_rates": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "per_hurdle_contact_rates": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "physical_bar_contact_rate": 0.0,
+      "physical_post_contact_rate": 0.0,
+      "median_successful_under_speed_retention": null,
+      "mean_successful_under_cross_vx": null,
+      "successful_under_speed_sample_count": 0,
+      "exclusive_terminal_counts": {
+        "goal": 70,
+        "physical_fall": 2,
+        "bar_contact": 24,
+        "post_contact": 2,
+        "bypass": 1,
+        "stall": 0,
+        "timeout": 0,
+        "missed_crossing": 1,
+        "invalid_finish": 0,
+        "out_of_lane": 0,
+        "other": 0
+      },
+      "exclusive_terminal_rates": {
+        "goal": 0.7,
+        "physical_fall": 0.02,
+        "bar_contact": 0.24,
+        "post_contact": 0.02,
+        "bypass": 0.01,
+        "stall": 0.0,
+        "timeout": 0.0,
+        "missed_crossing": 0.01,
+        "invalid_finish": 0.0,
+        "out_of_lane": 0.0,
+        "other": 0.0
+      }
+    },
+    "mixed_010_042_010": {
+      "heights_m": [
+        0.1,
+        0.42,
+        0.1
+      ],
+      "num_episodes": 100,
+      "goal_rate": 0.0,
+      "clean_rate": 0.0,
+      "over_rate": 0.0,
+      "under_v4_local_rate": 0.0,
+      "fast_under_finish_rate": 0.0,
+      "fast_under_all_slots_rate": 0.0,
+      "fast_blue_finish_rate": 0.0,
+      "over_under_over_finish_rate": 0.0,
+      "fast_ovo_finish_rate": 0.0,
+      "per_hurdle_over_rates": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "per_hurdle_under_rates": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "per_hurdle_contact_rates": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "physical_bar_contact_rate": 0.0,
+      "physical_post_contact_rate": 0.0,
+      "median_successful_under_speed_retention": null,
+      "mean_successful_under_cross_vx": null,
+      "successful_under_speed_sample_count": 0,
+      "exclusive_terminal_counts": {
+        "goal": 49,
+        "physical_fall": 2,
+        "bar_contact": 45,
+        "post_contact": 0,
+        "bypass": 3,
+        "stall": 0,
+        "timeout": 0,
+        "missed_crossing": 1,
+        "invalid_finish": 0,
+        "out_of_lane": 0,
+        "other": 0
+      },
+      "exclusive_terminal_rates": {
+        "goal": 0.49,
+        "physical_fall": 0.02,
+        "bar_contact": 0.45,
+        "post_contact": 0.0,
+        "bypass": 0.03,
+        "stall": 0.0,
+        "timeout": 0.0,
+        "missed_crossing": 0.01,
+        "invalid_finish": 0.0,
+        "out_of_lane": 0.0,
+        "other": 0.0
+      }
+    }
+  },
+  "selected_limbo_summary": {
+    "tier": "DEVELOPMENT_ONLY",
+    "feasible": false,
+    "fast_under_42": 0.0,
+    "u40": 0.0,
+    "u42": 0.0,
+    "u44": 0.0,
+    "u46": 0.0,
+    "mean_retention": 0.0,
+    "max_fall": 0.0,
+    "max_bypass": 0.01
+  },
+  "video_metadata": {
+    "attempt": 1,
+    "heights_m": [
+      0.1,
+      0.42,
+      0.1
+    ],
+    "verified_over_under_over": true,
+    "goal_success": true,
+    "per_hurdle_over": [
+      true,
+      false,
+      true
+    ],
+    "per_hurdle_under_local": [
+      false,
+      true,
+      false
+    ],
+    "per_hurdle_bar_contact": [
+      false,
+      false,
+      false
+    ],
+    "per_hurdle_post_contact": [
+      false,
+      false,
+      false
+    ],
+    "terminal_reason": "goal",
+    "final_x_m": 16.026,
+    "num_frames": 538,
+    "video_path": "/content/drive/MyDrive/PAI2_Hurdles/runs/stage3a_v43_l4f_fast_under_042_20261222_022442/stage3a_v43_l4f_fast_under_042_20261222_022442_eval.mp4",
+    "keyframes_path": "/content/drive/MyDrive/PAI2_Hurdles/runs/stage3a_v43_l4f_fast_under_042_20261222_022442/stage3a_v43_l4f_fast_under_042_20261222_022442_keyframes.png"
+  },
+  "video_042_metadata": {
+    "attempt": 0,
+    "height_m": 0.42,
+    "clean_under_local": true,
+    "goal_success": true,
+    "terminal_reason": "goal",
+    "final_x_m": 9.032,
+    "num_frames": 338,
+    "video_path": "/content/drive/MyDrive/PAI2_Hurdles/runs/stage3a_v43_l4f_fast_under_042_20261222_022442/stage3a_v43_l4f_fast_under_042_20261222_022442_eval_042.mp4"
+  }
+}
