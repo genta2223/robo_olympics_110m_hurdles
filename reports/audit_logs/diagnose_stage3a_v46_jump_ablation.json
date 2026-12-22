@@ -1,0 +1,749 @@
+{
+  "mode": "v46_j0_jump_ablation",
+  "run_id": "stage3a_v46_j1_long_approach_jump_20261222_143835",
+  "contact_backend": "multi_proxy_geometry_v3",
+  "solver_contact_verified": false,
+  "actual_seed": 46000,
+  "jump_checkpoint": "model_3450.pt",
+  "jump_sha256": "3bcf33e765829f9a6dc6668616656b5b35748e8204309a1c5dc70efd968f959b",
+  "results": {
+    "J00_single_500m": {
+      "actual_seed": 46000,
+      "num_episodes": 100,
+      "num_hurdles": 1,
+      "finish_line_x": 9.0,
+      "heights_m": [
+        0.1
+      ],
+      "hurdle_positions_m": [
+        5.0
+      ],
+      "goal_rate": 0.98,
+      "all_correct_finish_rate": 0.98,
+      "all_fast_finish_rate": null,
+      "mean_hurdles_cleared": 0.98,
+      "mean_distance_m": 8.938,
+      "max_distance_m": 9.033,
+      "reached_count_by_hurdle": [
+        100
+      ],
+      "clean_given_reached_by_hurdle": [
+        0.98
+      ],
+      "episode_time_s": {
+        "finished_count": 98,
+        "mean": 6.178,
+        "median": 6.16,
+        "min": 6.06
+      },
+      "race_time_s": {
+        "finished_count": 98,
+        "mean": 5.648,
+        "median": 5.638,
+        "min": 5.535
+      },
+      "mean_abs_lateral_error_m": 0.1028,
+      "exclusive_terminal_counts": {
+        "goal": 98,
+        "physical_fall": 0,
+        "bar_contact": 2,
+        "post_contact": 0,
+        "bypass": 0,
+        "stall": 0,
+        "timeout": 0,
+        "missed_crossing": 0,
+        "invalid_finish": 0,
+        "out_of_lane": 0,
+        "other": 0
+      },
+      "exclusive_terminal_rates": {
+        "goal": 0.98,
+        "physical_fall": 0.0,
+        "bar_contact": 0.02,
+        "post_contact": 0.0,
+        "bypass": 0.0,
+        "stall": 0.0,
+        "timeout": 0.0,
+        "missed_crossing": 0.0,
+        "invalid_finish": 0.0,
+        "out_of_lane": 0.0,
+        "other": 0.0
+      }
+    },
+    "J01_single_1372m": {
+      "actual_seed": 46000,
+      "num_episodes": 100,
+      "num_hurdles": 1,
+      "finish_line_x": 18.0,
+      "heights_m": [
+        0.1
+      ],
+      "hurdle_positions_m": [
+        13.72
+      ],
+      "goal_rate": 0.56,
+      "all_correct_finish_rate": 0.56,
+      "all_fast_finish_rate": null,
+      "mean_hurdles_cleared": 0.58,
+      "mean_distance_m": 16.109,
+      "max_distance_m": 18.031,
+      "reached_count_by_hurdle": [
+        100
+      ],
+      "clean_given_reached_by_hurdle": [
+        0.58
+      ],
+      "episode_time_s": {
+        "finished_count": 56,
+        "mean": 12.29,
+        "median": 12.3,
+        "min": 12.04
+      },
+      "race_time_s": {
+        "finished_count": 56,
+        "mean": 11.742,
+        "median": 11.748,
+        "min": 11.496
+      },
+      "mean_abs_lateral_error_m": 0.2311,
+      "exclusive_terminal_counts": {
+        "goal": 56,
+        "physical_fall": 1,
+        "bar_contact": 40,
+        "post_contact": 0,
+        "bypass": 2,
+        "stall": 1,
+        "timeout": 0,
+        "missed_crossing": 0,
+        "invalid_finish": 0,
+        "out_of_lane": 0,
+        "other": 0
+      },
+      "exclusive_terminal_rates": {
+        "goal": 0.56,
+        "physical_fall": 0.01,
+        "bar_contact": 0.4,
+        "post_contact": 0.0,
+        "bypass": 0.02,
+        "stall": 0.01,
+        "timeout": 0.0,
+        "missed_crossing": 0.0,
+        "invalid_finish": 0.0,
+        "out_of_lane": 0.0,
+        "other": 0.0
+      }
+    },
+    "J02_red3_500m_sp350": {
+      "actual_seed": 46000,
+      "num_episodes": 100,
+      "num_hurdles": 3,
+      "finish_line_x": 16.0,
+      "heights_m": [
+        0.1,
+        0.1,
+        0.1
+      ],
+      "hurdle_positions_m": [
+        5.0,
+        8.5,
+        12.0
+      ],
+      "goal_rate": 0.8,
+      "all_correct_finish_rate": 0.8,
+      "all_fast_finish_rate": null,
+      "mean_hurdles_cleared": 2.73,
+      "mean_distance_m": 14.964,
+      "max_distance_m": 16.031,
+      "reached_count_by_hurdle": [
+        100,
+        99,
+        94
+      ],
+      "clean_given_reached_by_hurdle": [
+        0.99,
+        0.9495,
+        0.8511
+      ],
+      "episode_time_s": {
+        "finished_count": 80,
+        "mean": 10.548,
+        "median": 10.54,
+        "min": 10.38
+      },
+      "race_time_s": {
+        "finished_count": 80,
+        "mean": 10.019,
+        "median": 10.013,
+        "min": 9.859
+      },
+      "mean_abs_lateral_error_m": 0.101,
+      "exclusive_terminal_counts": {
+        "goal": 80,
+        "physical_fall": 1,
+        "bar_contact": 15,
+        "post_contact": 0,
+        "bypass": 2,
+        "stall": 0,
+        "timeout": 0,
+        "missed_crossing": 2,
+        "invalid_finish": 0,
+        "out_of_lane": 0,
+        "other": 0
+      },
+      "exclusive_terminal_rates": {
+        "goal": 0.8,
+        "physical_fall": 0.01,
+        "bar_contact": 0.15,
+        "post_contact": 0.0,
+        "bypass": 0.02,
+        "stall": 0.0,
+        "timeout": 0.0,
+        "missed_crossing": 0.02,
+        "invalid_finish": 0.0,
+        "out_of_lane": 0.0,
+        "other": 0.0
+      }
+    },
+    "J03_red3_500m_sp914": {
+      "actual_seed": 46000,
+      "num_episodes": 100,
+      "num_hurdles": 3,
+      "finish_line_x": 28.0,
+      "heights_m": [
+        0.1,
+        0.1,
+        0.1
+      ],
+      "hurdle_positions_m": [
+        5.0,
+        14.14,
+        23.28
+      ],
+      "goal_rate": 0.36,
+      "all_correct_finish_rate": 0.36,
+      "all_fast_finish_rate": null,
+      "mean_hurdles_cleared": 1.92,
+      "mean_distance_m": 20.847,
+      "max_distance_m": 28.032,
+      "reached_count_by_hurdle": [
+        100,
+        99,
+        56
+      ],
+      "clean_given_reached_by_hurdle": [
+        0.99,
+        0.5657,
+        0.6607
+      ],
+      "episode_time_s": {
+        "finished_count": 36,
+        "mean": 18.139,
+        "median": 18.11,
+        "min": 17.88
+      },
+      "race_time_s": {
+        "finished_count": 36,
+        "mean": 17.611,
+        "median": 17.582,
+        "min": 17.351
+      },
+      "mean_abs_lateral_error_m": 0.1763,
+      "exclusive_terminal_counts": {
+        "goal": 36,
+        "physical_fall": 6,
+        "bar_contact": 54,
+        "post_contact": 0,
+        "bypass": 0,
+        "stall": 1,
+        "timeout": 0,
+        "missed_crossing": 3,
+        "invalid_finish": 0,
+        "out_of_lane": 0,
+        "other": 0
+      },
+      "exclusive_terminal_rates": {
+        "goal": 0.36,
+        "physical_fall": 0.06,
+        "bar_contact": 0.54,
+        "post_contact": 0.0,
+        "bypass": 0.0,
+        "stall": 0.01,
+        "timeout": 0.0,
+        "missed_crossing": 0.03,
+        "invalid_finish": 0.0,
+        "out_of_lane": 0.0,
+        "other": 0.0
+      }
+    },
+    "J06_x110_red10": {
+      "actual_seed": 46000,
+      "num_episodes": 100,
+      "num_hurdles": 10,
+      "finish_line_x": 110.0,
+      "heights_m": [
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1
+      ],
+      "hurdle_positions_m": [
+        13.72,
+        22.86,
+        32.0,
+        41.14,
+        50.28,
+        59.42,
+        68.56,
+        77.7,
+        86.84,
+        95.98
+      ],
+      "goal_rate": 0.03,
+      "all_correct_finish_rate": 0.03,
+      "all_fast_finish_rate": null,
+      "mean_hurdles_cleared": 1.72,
+      "mean_distance_m": 29.518,
+      "max_distance_m": 110.022,
+      "reached_count_by_hurdle": [
+        100,
+        60,
+        45,
+        23,
+        11,
+        10,
+        8,
+        4,
+        4,
+        4
+      ],
+      "clean_given_reached_by_hurdle": [
+        0.6,
+        0.75,
+        0.5111,
+        0.4783,
+        0.9091,
+        0.8,
+        0.5,
+        1.0,
+        1.0,
+        0.75
+      ],
+      "episode_time_s": {
+        "finished_count": 3,
+        "mean": 70.407,
+        "median": 70.5,
+        "min": 70.2
+      },
+      "race_time_s": {
+        "finished_count": 3,
+        "mean": 69.857,
+        "median": 69.951,
+        "min": 69.65
+      },
+      "mean_abs_lateral_error_m": 0.2395,
+      "exclusive_terminal_counts": {
+        "goal": 3,
+        "physical_fall": 4,
+        "bar_contact": 89,
+        "post_contact": 0,
+        "bypass": 2,
+        "stall": 0,
+        "timeout": 0,
+        "missed_crossing": 2,
+        "invalid_finish": 0,
+        "out_of_lane": 0,
+        "other": 0
+      },
+      "exclusive_terminal_rates": {
+        "goal": 0.03,
+        "physical_fall": 0.04,
+        "bar_contact": 0.89,
+        "post_contact": 0.0,
+        "bypass": 0.02,
+        "stall": 0.0,
+        "timeout": 0.0,
+        "missed_crossing": 0.02,
+        "invalid_finish": 0.0,
+        "out_of_lane": 0.0,
+        "other": 0.0
+      }
+    },
+    "J08_1372m_next_h010": {
+      "actual_seed": 46000,
+      "num_episodes": 100,
+      "num_hurdles": 2,
+      "finish_line_x": 18.0,
+      "heights_m": [
+        0.1,
+        0.1
+      ],
+      "hurdle_positions_m": [
+        13.72,
+        22.86
+      ],
+      "goal_rate": 0.0,
+      "all_correct_finish_rate": 0.0,
+      "all_fast_finish_rate": null,
+      "mean_hurdles_cleared": 0.68,
+      "mean_distance_m": 16.594,
+      "max_distance_m": 18.032,
+      "reached_count_by_hurdle": [
+        100,
+        0
+      ],
+      "clean_given_reached_by_hurdle": [
+        0.68,
+        null
+      ],
+      "episode_time_s": {
+        "finished_count": 0,
+        "mean": null,
+        "median": null,
+        "min": null
+      },
+      "race_time_s": {
+        "finished_count": 0,
+        "mean": null,
+        "median": null,
+        "min": null
+      },
+      "mean_abs_lateral_error_m": 0.2448,
+      "exclusive_terminal_counts": {
+        "goal": 0,
+        "physical_fall": 1,
+        "bar_contact": 29,
+        "post_contact": 0,
+        "bypass": 1,
+        "stall": 0,
+        "timeout": 0,
+        "missed_crossing": 1,
+        "invalid_finish": 68,
+        "out_of_lane": 0,
+        "other": 0
+      },
+      "exclusive_terminal_rates": {
+        "goal": 0.0,
+        "physical_fall": 0.01,
+        "bar_contact": 0.29,
+        "post_contact": 0.0,
+        "bypass": 0.01,
+        "stall": 0.0,
+        "timeout": 0.0,
+        "missed_crossing": 0.01,
+        "invalid_finish": 0.68,
+        "out_of_lane": 0.0,
+        "other": 0.0
+      }
+    },
+    "J08_1372m_next_h042": {
+      "actual_seed": 46000,
+      "num_episodes": 100,
+      "num_hurdles": 2,
+      "finish_line_x": 18.0,
+      "heights_m": [
+        0.1,
+        0.42
+      ],
+      "hurdle_positions_m": [
+        13.72,
+        22.86
+      ],
+      "goal_rate": 0.0,
+      "all_correct_finish_rate": 0.0,
+      "all_fast_finish_rate": 0.0,
+      "mean_hurdles_cleared": 0.6,
+      "mean_distance_m": 16.231,
+      "max_distance_m": 18.031,
+      "reached_count_by_hurdle": [
+        100,
+        0
+      ],
+      "clean_given_reached_by_hurdle": [
+        0.6,
+        null
+      ],
+      "episode_time_s": {
+        "finished_count": 0,
+        "mean": null,
+        "median": null,
+        "min": null
+      },
+      "race_time_s": {
+        "finished_count": 0,
+        "mean": null,
+        "median": null,
+        "min": null
+      },
+      "mean_abs_lateral_error_m": 0.2464,
+      "exclusive_terminal_counts": {
+        "goal": 0,
+        "physical_fall": 1,
+        "bar_contact": 39,
+        "post_contact": 0,
+        "bypass": 0,
+        "stall": 0,
+        "timeout": 0,
+        "missed_crossing": 0,
+        "invalid_finish": 60,
+        "out_of_lane": 0,
+        "other": 0
+      },
+      "exclusive_terminal_rates": {
+        "goal": 0.0,
+        "physical_fall": 0.01,
+        "bar_contact": 0.39,
+        "post_contact": 0.0,
+        "bypass": 0.0,
+        "stall": 0.0,
+        "timeout": 0.0,
+        "missed_crossing": 0.0,
+        "invalid_finish": 0.6,
+        "out_of_lane": 0.0,
+        "other": 0.0
+      }
+    },
+    "J08_1372m_next_h046": {
+      "actual_seed": 46000,
+      "num_episodes": 100,
+      "num_hurdles": 2,
+      "finish_line_x": 18.0,
+      "heights_m": [
+        0.1,
+        0.46
+      ],
+      "hurdle_positions_m": [
+        13.72,
+        22.86
+      ],
+      "goal_rate": 0.0,
+      "all_correct_finish_rate": 0.0,
+      "all_fast_finish_rate": 0.0,
+      "mean_hurdles_cleared": 0.59,
+      "mean_distance_m": 16.252,
+      "max_distance_m": 18.035,
+      "reached_count_by_hurdle": [
+        100,
+        0
+      ],
+      "clean_given_reached_by_hurdle": [
+        0.59,
+        null
+      ],
+      "episode_time_s": {
+        "finished_count": 0,
+        "mean": null,
+        "median": null,
+        "min": null
+      },
+      "race_time_s": {
+        "finished_count": 0,
+        "mean": null,
+        "median": null,
+        "min": null
+      },
+      "mean_abs_lateral_error_m": 0.2474,
+      "exclusive_terminal_counts": {
+        "goal": 0,
+        "physical_fall": 1,
+        "bar_contact": 39,
+        "post_contact": 0,
+        "bypass": 0,
+        "stall": 0,
+        "timeout": 0,
+        "missed_crossing": 1,
+        "invalid_finish": 59,
+        "out_of_lane": 0,
+        "other": 0
+      },
+      "exclusive_terminal_rates": {
+        "goal": 0.0,
+        "physical_fall": 0.01,
+        "bar_contact": 0.39,
+        "post_contact": 0.0,
+        "bypass": 0.0,
+        "stall": 0.0,
+        "timeout": 0.0,
+        "missed_crossing": 0.01,
+        "invalid_finish": 0.59,
+        "out_of_lane": 0.0,
+        "other": 0.0
+      }
+    },
+    "J09_sp914_centered_obs": {
+      "actual_seed": 46000,
+      "num_episodes": 100,
+      "num_hurdles": 3,
+      "finish_line_x": 28.0,
+      "heights_m": [
+        0.1,
+        0.1,
+        0.1
+      ],
+      "hurdle_positions_m": [
+        5.0,
+        14.14,
+        23.28
+      ],
+      "goal_rate": 0.41,
+      "all_correct_finish_rate": 0.41,
+      "all_fast_finish_rate": null,
+      "mean_hurdles_cleared": 2.01,
+      "mean_distance_m": 21.365,
+      "max_distance_m": 28.029,
+      "reached_count_by_hurdle": [
+        100,
+        99,
+        59
+      ],
+      "clean_given_reached_by_hurdle": [
+        0.99,
+        0.596,
+        0.7288
+      ],
+      "episode_time_s": {
+        "finished_count": 41,
+        "mean": 18.137,
+        "median": 18.1,
+        "min": 17.96
+      },
+      "race_time_s": {
+        "finished_count": 41,
+        "mean": 17.608,
+        "median": 17.573,
+        "min": 17.425
+      },
+      "mean_abs_lateral_error_m": 0.1719,
+      "exclusive_terminal_counts": {
+        "goal": 41,
+        "physical_fall": 2,
+        "bar_contact": 57,
+        "post_contact": 0,
+        "bypass": 0,
+        "stall": 0,
+        "timeout": 0,
+        "missed_crossing": 0,
+        "invalid_finish": 0,
+        "out_of_lane": 0,
+        "other": 0
+      },
+      "exclusive_terminal_rates": {
+        "goal": 0.41,
+        "physical_fall": 0.02,
+        "bar_contact": 0.57,
+        "post_contact": 0.0,
+        "bypass": 0.0,
+        "stall": 0.0,
+        "timeout": 0.0,
+        "missed_crossing": 0.0,
+        "invalid_finish": 0.0,
+        "out_of_lane": 0.0,
+        "other": 0.0
+      }
+    },
+    "J09_x110_red10_centered_obs": {
+      "actual_seed": 46000,
+      "num_episodes": 100,
+      "num_hurdles": 10,
+      "finish_line_x": 110.0,
+      "heights_m": [
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1
+      ],
+      "hurdle_positions_m": [
+        13.72,
+        22.86,
+        32.0,
+        41.14,
+        50.28,
+        59.42,
+        68.56,
+        77.7,
+        86.84,
+        95.98
+      ],
+      "goal_rate": 0.0,
+      "all_correct_finish_rate": 0.0,
+      "all_fast_finish_rate": null,
+      "mean_hurdles_cleared": 1.33,
+      "mean_distance_m": 25.83,
+      "max_distance_m": 96.152,
+      "reached_count_by_hurdle": [
+        100,
+        53,
+        32,
+        18,
+        10,
+        8,
+        5,
+        3,
+        2,
+        2
+      ],
+      "clean_given_reached_by_hurdle": [
+        0.53,
+        0.6038,
+        0.5625,
+        0.5556,
+        0.8,
+        0.625,
+        0.6,
+        0.6667,
+        1.0,
+        0.0
+      ],
+      "episode_time_s": {
+        "finished_count": 0,
+        "mean": null,
+        "median": null,
+        "min": null
+      },
+      "race_time_s": {
+        "finished_count": 0,
+        "mean": null,
+        "median": null,
+        "min": null
+      },
+      "mean_abs_lateral_error_m": 0.2411,
+      "exclusive_terminal_counts": {
+        "goal": 0,
+        "physical_fall": 5,
+        "bar_contact": 89,
+        "post_contact": 1,
+        "bypass": 3,
+        "stall": 0,
+        "timeout": 0,
+        "missed_crossing": 2,
+        "invalid_finish": 0,
+        "out_of_lane": 0,
+        "other": 0
+      },
+      "exclusive_terminal_rates": {
+        "goal": 0.0,
+        "physical_fall": 0.05,
+        "bar_contact": 0.89,
+        "post_contact": 0.01,
+        "bypass": 0.03,
+        "stall": 0.0,
+        "timeout": 0.0,
+        "missed_crossing": 0.02,
+        "invalid_finish": 0.0,
+        "out_of_lane": 0.0,
+        "other": 0.0
+      }
+    }
+  }
+}

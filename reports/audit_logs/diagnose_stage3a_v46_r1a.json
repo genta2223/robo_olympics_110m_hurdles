@@ -1,0 +1,1247 @@
+{
+  "mode": "v46_r1a_supervised_router",
+  "run_id": "stage3a_v46_j1_long_approach_jump_20261222_143835",
+  "contact_backend": "multi_proxy_geometry_v3",
+  "solver_contact_verified": false,
+  "jump_checkpoint": "model_3450.pt",
+  "jump_sha256": "3bcf33e765829f9a6dc6668616656b5b35748e8204309a1c5dc70efd968f959b",
+  "limbo_checkpoint": "model_785.pt",
+  "limbo_sha256": "cd99d600e9543409afeec8d13b85a89368b886e6f99fd69e6e7f59422f6bdf5d",
+  "router_checkpoint": "return_router_r1a.pt",
+  "router_sha256": "e04cb17fb7a44735f40fdabce96ae88325d76baf20357524174f28061322b92c",
+  "decision_dx_m": 2.2,
+  "minimum_predicted_gain": 0.05,
+  "candidates_m": [
+    1.2,
+    1.4,
+    1.6,
+    1.8,
+    2.0
+  ],
+  "train_seeds": [
+    44100,
+    44200,
+    44300,
+    44400,
+    44500,
+    44600,
+    44700,
+    44800,
+    44900,
+    45000
+  ],
+  "val_seeds": [
+    45100,
+    45200
+  ],
+  "holdout_seeds": [
+    45300,
+    45400,
+    45500,
+    45600
+  ],
+  "dataset_audit": {
+    "train_total_episodes": 1000,
+    "train_captured_episodes": 871,
+    "train_prefix_max_abs_diff": 0.0,
+    "val_total_episodes": 200,
+    "val_captured_episodes": 165,
+    "val_prefix_max_abs_diff": 0.0,
+    "holdout_prefix_max_abs_diff": 0.0
+  },
+  "training": {
+    "best_epoch": 53,
+    "best_val_loss": 1.172072,
+    "train_loss_breakdown": {
+      "total": 1.144334,
+      "ovo": 0.474141,
+      "fast": 0.513295,
+      "fall": 0.086083,
+      "bypass": 0.070815
+    },
+    "val_loss_breakdown": {
+      "total": 1.172072,
+      "ovo": 0.510684,
+      "fast": 0.51558,
+      "fall": 0.082962,
+      "bypass": 0.062846
+    },
+    "train_samples": 871,
+    "val_samples": 165
+  },
+  "holdout_comparison": {
+    "T0_fixed": {
+      "mean_ovo": 0.5975,
+      "mean_fast_ovo": 0.2175,
+      "mean_fall": 0.005,
+      "mean_bypass": 0.0175,
+      "by_seed": [
+        {
+          "actual_seed": 45300,
+          "heights_m": [
+            0.1,
+            0.42,
+            0.1
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.58,
+          "clean_rate": 0.81,
+          "over_rate": 0.5267,
+          "under_v4_local_rate": 0.2833,
+          "fast_under_finish_rate": 0.2,
+          "fast_under_all_slots_rate": 0.0667,
+          "fast_blue_finish_rate": 0.2,
+          "over_under_over_finish_rate": 0.58,
+          "fast_ovo_finish_rate": 0.2,
+          "per_hurdle_over_rates": [
+            0.99,
+            0.0,
+            0.59
+          ],
+          "per_hurdle_under_rates": [
+            0.0,
+            0.85,
+            0.0
+          ],
+          "per_hurdle_contact_rates": [
+            0.01,
+            0.14,
+            0.24
+          ],
+          "physical_bar_contact_rate": 0.1267,
+          "physical_post_contact_rate": 0.0033,
+          "median_successful_under_speed_retention": 0.8871,
+          "mean_successful_under_cross_vx": 1.4768,
+          "successful_under_speed_sample_count": 58,
+          "speed_failure_breakdown": {
+            "clean_under_goal_count": 58,
+            "counts": {
+              "FAST_PASS": 20,
+              "NONFINITE": 0,
+              "ENTRY_BELOW_130": 0,
+              "CROSS_BELOW_140": 14,
+              "RET_BELOW_090": 24
+            },
+            "quantiles": {
+              "entry_vx": {
+                "p10": 1.5894,
+                "p50": 1.6654,
+                "p90": 1.7758
+              },
+              "cross_vx": {
+                "p10": 1.3601,
+                "p50": 1.4647,
+                "p90": 1.617
+              },
+              "retention": {
+                "p10": 0.8044,
+                "p50": 0.8871,
+                "p90": 0.9797
+              }
+            }
+          },
+          "exclusive_terminal_counts": {
+            "goal": 58,
+            "physical_fall": 1,
+            "bar_contact": 38,
+            "post_contact": 1,
+            "bypass": 1,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 1,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.58,
+            "physical_fall": 0.01,
+            "bar_contact": 0.38,
+            "post_contact": 0.01,
+            "bypass": 0.01,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.01,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          }
+        },
+        {
+          "actual_seed": 45400,
+          "heights_m": [
+            0.1,
+            0.42,
+            0.1
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.59,
+          "clean_rate": 0.82,
+          "over_rate": 0.5333,
+          "under_v4_local_rate": 0.2867,
+          "fast_under_finish_rate": 0.23,
+          "fast_under_all_slots_rate": 0.0767,
+          "fast_blue_finish_rate": 0.23,
+          "over_under_over_finish_rate": 0.59,
+          "fast_ovo_finish_rate": 0.23,
+          "per_hurdle_over_rates": [
+            1.0,
+            0.0,
+            0.6
+          ],
+          "per_hurdle_under_rates": [
+            0.0,
+            0.86,
+            0.0
+          ],
+          "per_hurdle_contact_rates": [
+            0.0,
+            0.14,
+            0.24
+          ],
+          "physical_bar_contact_rate": 0.1233,
+          "physical_post_contact_rate": 0.0033,
+          "median_successful_under_speed_retention": 0.8731,
+          "mean_successful_under_cross_vx": 1.4777,
+          "successful_under_speed_sample_count": 59,
+          "speed_failure_breakdown": {
+            "clean_under_goal_count": 59,
+            "counts": {
+              "FAST_PASS": 23,
+              "NONFINITE": 0,
+              "ENTRY_BELOW_130": 0,
+              "CROSS_BELOW_140": 15,
+              "RET_BELOW_090": 21
+            },
+            "quantiles": {
+              "entry_vx": {
+                "p10": 1.5771,
+                "p50": 1.6737,
+                "p90": 1.799
+              },
+              "cross_vx": {
+                "p10": 1.2967,
+                "p50": 1.4595,
+                "p90": 1.6765
+              },
+              "retention": {
+                "p10": 0.7986,
+                "p50": 0.8731,
+                "p90": 0.9848
+              }
+            }
+          },
+          "exclusive_terminal_counts": {
+            "goal": 59,
+            "physical_fall": 1,
+            "bar_contact": 37,
+            "post_contact": 1,
+            "bypass": 2,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 0,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.59,
+            "physical_fall": 0.01,
+            "bar_contact": 0.37,
+            "post_contact": 0.01,
+            "bypass": 0.02,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.0,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          }
+        },
+        {
+          "actual_seed": 45500,
+          "heights_m": [
+            0.1,
+            0.42,
+            0.1
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.57,
+          "clean_rate": 0.78,
+          "over_rate": 0.52,
+          "under_v4_local_rate": 0.26,
+          "fast_under_finish_rate": 0.21,
+          "fast_under_all_slots_rate": 0.07,
+          "fast_blue_finish_rate": 0.21,
+          "over_under_over_finish_rate": 0.57,
+          "fast_ovo_finish_rate": 0.21,
+          "per_hurdle_over_rates": [
+            0.99,
+            0.0,
+            0.57
+          ],
+          "per_hurdle_under_rates": [
+            0.0,
+            0.78,
+            0.0
+          ],
+          "per_hurdle_contact_rates": [
+            0.01,
+            0.21,
+            0.19
+          ],
+          "physical_bar_contact_rate": 0.1333,
+          "physical_post_contact_rate": 0.0033,
+          "median_successful_under_speed_retention": 0.8733,
+          "mean_successful_under_cross_vx": 1.455,
+          "successful_under_speed_sample_count": 57,
+          "speed_failure_breakdown": {
+            "clean_under_goal_count": 57,
+            "counts": {
+              "FAST_PASS": 21,
+              "NONFINITE": 0,
+              "ENTRY_BELOW_130": 0,
+              "CROSS_BELOW_140": 16,
+              "RET_BELOW_090": 20
+            },
+            "quantiles": {
+              "entry_vx": {
+                "p10": 1.5879,
+                "p50": 1.6911,
+                "p90": 1.7457
+              },
+              "cross_vx": {
+                "p10": 1.2471,
+                "p50": 1.4809,
+                "p90": 1.6431
+              },
+              "retention": {
+                "p10": 0.7431,
+                "p50": 0.8733,
+                "p90": 0.9908
+              }
+            }
+          },
+          "exclusive_terminal_counts": {
+            "goal": 57,
+            "physical_fall": 0,
+            "bar_contact": 40,
+            "post_contact": 1,
+            "bypass": 1,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 1,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.57,
+            "physical_fall": 0.0,
+            "bar_contact": 0.4,
+            "post_contact": 0.01,
+            "bypass": 0.01,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.01,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          }
+        },
+        {
+          "actual_seed": 45600,
+          "heights_m": [
+            0.1,
+            0.42,
+            0.1
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.65,
+          "clean_rate": 0.85,
+          "over_rate": 0.55,
+          "under_v4_local_rate": 0.3,
+          "fast_under_finish_rate": 0.23,
+          "fast_under_all_slots_rate": 0.0767,
+          "fast_blue_finish_rate": 0.23,
+          "over_under_over_finish_rate": 0.65,
+          "fast_ovo_finish_rate": 0.23,
+          "per_hurdle_over_rates": [
+            1.0,
+            0.0,
+            0.65
+          ],
+          "per_hurdle_under_rates": [
+            0.0,
+            0.9,
+            0.0
+          ],
+          "per_hurdle_contact_rates": [
+            0.0,
+            0.1,
+            0.22
+          ],
+          "physical_bar_contact_rate": 0.1067,
+          "physical_post_contact_rate": 0.0033,
+          "median_successful_under_speed_retention": 0.8793,
+          "mean_successful_under_cross_vx": 1.4676,
+          "successful_under_speed_sample_count": 65,
+          "speed_failure_breakdown": {
+            "clean_under_goal_count": 65,
+            "counts": {
+              "FAST_PASS": 23,
+              "NONFINITE": 0,
+              "ENTRY_BELOW_130": 0,
+              "CROSS_BELOW_140": 15,
+              "RET_BELOW_090": 27
+            },
+            "quantiles": {
+              "entry_vx": {
+                "p10": 1.577,
+                "p50": 1.6845,
+                "p90": 1.7742
+              },
+              "cross_vx": {
+                "p10": 1.3095,
+                "p50": 1.4775,
+                "p90": 1.6136
+              },
+              "retention": {
+                "p10": 0.7768,
+                "p50": 0.8793,
+                "p90": 0.9701
+              }
+            }
+          },
+          "exclusive_terminal_counts": {
+            "goal": 65,
+            "physical_fall": 0,
+            "bar_contact": 31,
+            "post_contact": 1,
+            "bypass": 3,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 0,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.65,
+            "physical_fall": 0.0,
+            "bar_contact": 0.31,
+            "post_contact": 0.01,
+            "bypass": 0.03,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.0,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          }
+        }
+      ]
+    },
+    "R1_A": {
+      "mean_ovo": 0.64,
+      "mean_fast_ovo": 0.24,
+      "mean_fall": 0.005,
+      "mean_bypass": 0.0125,
+      "by_seed": [
+        {
+          "actual_seed": 45300,
+          "heights_m": [
+            0.1,
+            0.42,
+            0.1
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.6,
+          "clean_rate": 0.8167,
+          "over_rate": 0.5333,
+          "under_v4_local_rate": 0.2833,
+          "fast_under_finish_rate": 0.21,
+          "fast_under_all_slots_rate": 0.07,
+          "fast_blue_finish_rate": 0.21,
+          "over_under_over_finish_rate": 0.6,
+          "fast_ovo_finish_rate": 0.21,
+          "per_hurdle_over_rates": [
+            0.99,
+            0.0,
+            0.61
+          ],
+          "per_hurdle_under_rates": [
+            0.0,
+            0.85,
+            0.0
+          ],
+          "per_hurdle_contact_rates": [
+            0.01,
+            0.14,
+            0.22
+          ],
+          "physical_bar_contact_rate": 0.1233,
+          "physical_post_contact_rate": 0.0,
+          "median_successful_under_speed_retention": 0.8858,
+          "mean_successful_under_cross_vx": 1.4725,
+          "successful_under_speed_sample_count": 60,
+          "speed_failure_breakdown": {
+            "clean_under_goal_count": 60,
+            "counts": {
+              "FAST_PASS": 21,
+              "NONFINITE": 0,
+              "ENTRY_BELOW_130": 0,
+              "CROSS_BELOW_140": 15,
+              "RET_BELOW_090": 24
+            },
+            "quantiles": {
+              "entry_vx": {
+                "p10": 1.5909,
+                "p50": 1.6585,
+                "p90": 1.7645
+              },
+              "cross_vx": {
+                "p10": 1.3566,
+                "p50": 1.4647,
+                "p90": 1.6253
+              },
+              "retention": {
+                "p10": 0.8026,
+                "p50": 0.8858,
+                "p90": 0.982
+              }
+            }
+          },
+          "exclusive_terminal_counts": {
+            "goal": 60,
+            "physical_fall": 1,
+            "bar_contact": 37,
+            "post_contact": 0,
+            "bypass": 1,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 1,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.6,
+            "physical_fall": 0.01,
+            "bar_contact": 0.37,
+            "post_contact": 0.0,
+            "bypass": 0.01,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.01,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          }
+        },
+        {
+          "actual_seed": 45400,
+          "heights_m": [
+            0.1,
+            0.42,
+            0.1
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.61,
+          "clean_rate": 0.8233,
+          "over_rate": 0.5367,
+          "under_v4_local_rate": 0.2867,
+          "fast_under_finish_rate": 0.23,
+          "fast_under_all_slots_rate": 0.0767,
+          "fast_blue_finish_rate": 0.23,
+          "over_under_over_finish_rate": 0.61,
+          "fast_ovo_finish_rate": 0.23,
+          "per_hurdle_over_rates": [
+            1.0,
+            0.0,
+            0.61
+          ],
+          "per_hurdle_under_rates": [
+            0.0,
+            0.86,
+            0.0
+          ],
+          "per_hurdle_contact_rates": [
+            0.0,
+            0.14,
+            0.23
+          ],
+          "physical_bar_contact_rate": 0.12,
+          "physical_post_contact_rate": 0.0033,
+          "median_successful_under_speed_retention": 0.8731,
+          "mean_successful_under_cross_vx": 1.4681,
+          "successful_under_speed_sample_count": 61,
+          "speed_failure_breakdown": {
+            "clean_under_goal_count": 61,
+            "counts": {
+              "FAST_PASS": 23,
+              "NONFINITE": 0,
+              "ENTRY_BELOW_130": 0,
+              "CROSS_BELOW_140": 18,
+              "RET_BELOW_090": 20
+            },
+            "quantiles": {
+              "entry_vx": {
+                "p10": 1.5638,
+                "p50": 1.6737,
+                "p90": 1.7978
+              },
+              "cross_vx": {
+                "p10": 1.2776,
+                "p50": 1.4595,
+                "p90": 1.6857
+              },
+              "retention": {
+                "p10": 0.7691,
+                "p50": 0.8731,
+                "p90": 0.9856
+              }
+            }
+          },
+          "exclusive_terminal_counts": {
+            "goal": 61,
+            "physical_fall": 0,
+            "bar_contact": 36,
+            "post_contact": 1,
+            "bypass": 2,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 0,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.61,
+            "physical_fall": 0.0,
+            "bar_contact": 0.36,
+            "post_contact": 0.01,
+            "bypass": 0.02,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.0,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          }
+        },
+        {
+          "actual_seed": 45500,
+          "heights_m": [
+            0.1,
+            0.42,
+            0.1
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.63,
+          "clean_rate": 0.8,
+          "over_rate": 0.54,
+          "under_v4_local_rate": 0.26,
+          "fast_under_finish_rate": 0.25,
+          "fast_under_all_slots_rate": 0.0833,
+          "fast_blue_finish_rate": 0.25,
+          "over_under_over_finish_rate": 0.63,
+          "fast_ovo_finish_rate": 0.25,
+          "per_hurdle_over_rates": [
+            0.99,
+            0.0,
+            0.63
+          ],
+          "per_hurdle_under_rates": [
+            0.0,
+            0.78,
+            0.0
+          ],
+          "per_hurdle_contact_rates": [
+            0.01,
+            0.21,
+            0.12
+          ],
+          "physical_bar_contact_rate": 0.11,
+          "physical_post_contact_rate": 0.0033,
+          "median_successful_under_speed_retention": 0.8763,
+          "mean_successful_under_cross_vx": 1.4642,
+          "successful_under_speed_sample_count": 63,
+          "speed_failure_breakdown": {
+            "clean_under_goal_count": 63,
+            "counts": {
+              "FAST_PASS": 25,
+              "NONFINITE": 0,
+              "ENTRY_BELOW_130": 0,
+              "CROSS_BELOW_140": 16,
+              "RET_BELOW_090": 22
+            },
+            "quantiles": {
+              "entry_vx": {
+                "p10": 1.5917,
+                "p50": 1.6919,
+                "p90": 1.7469
+              },
+              "cross_vx": {
+                "p10": 1.2797,
+                "p50": 1.498,
+                "p90": 1.6388
+              },
+              "retention": {
+                "p10": 0.7557,
+                "p50": 0.8763,
+                "p90": 0.9829
+              }
+            }
+          },
+          "exclusive_terminal_counts": {
+            "goal": 63,
+            "physical_fall": 0,
+            "bar_contact": 33,
+            "post_contact": 1,
+            "bypass": 1,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 2,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.63,
+            "physical_fall": 0.0,
+            "bar_contact": 0.33,
+            "post_contact": 0.01,
+            "bypass": 0.01,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.02,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          }
+        },
+        {
+          "actual_seed": 45600,
+          "heights_m": [
+            0.1,
+            0.42,
+            0.1
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.72,
+          "clean_rate": 0.8733,
+          "over_rate": 0.5733,
+          "under_v4_local_rate": 0.3,
+          "fast_under_finish_rate": 0.27,
+          "fast_under_all_slots_rate": 0.09,
+          "fast_blue_finish_rate": 0.27,
+          "over_under_over_finish_rate": 0.72,
+          "fast_ovo_finish_rate": 0.27,
+          "per_hurdle_over_rates": [
+            1.0,
+            0.0,
+            0.72
+          ],
+          "per_hurdle_under_rates": [
+            0.0,
+            0.9,
+            0.0
+          ],
+          "per_hurdle_contact_rates": [
+            0.0,
+            0.1,
+            0.16
+          ],
+          "physical_bar_contact_rate": 0.0867,
+          "physical_post_contact_rate": 0.0,
+          "median_successful_under_speed_retention": 0.8867,
+          "mean_successful_under_cross_vx": 1.4775,
+          "successful_under_speed_sample_count": 72,
+          "speed_failure_breakdown": {
+            "clean_under_goal_count": 72,
+            "counts": {
+              "FAST_PASS": 27,
+              "NONFINITE": 0,
+              "ENTRY_BELOW_130": 0,
+              "CROSS_BELOW_140": 17,
+              "RET_BELOW_090": 28
+            },
+            "quantiles": {
+              "entry_vx": {
+                "p10": 1.5762,
+                "p50": 1.6755,
+                "p90": 1.7723
+              },
+              "cross_vx": {
+                "p10": 1.3264,
+                "p50": 1.4926,
+                "p90": 1.617
+              },
+              "retention": {
+                "p10": 0.7859,
+                "p50": 0.8867,
+                "p90": 0.9701
+              }
+            }
+          },
+          "exclusive_terminal_counts": {
+            "goal": 72,
+            "physical_fall": 1,
+            "bar_contact": 26,
+            "post_contact": 0,
+            "bypass": 1,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 0,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.72,
+            "physical_fall": 0.01,
+            "bar_contact": 0.26,
+            "post_contact": 0.0,
+            "bypass": 0.01,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.0,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          }
+        }
+      ]
+    },
+    "R1_A_shuffled": {
+      "mean_ovo": 0.6125,
+      "mean_fast_ovo": 0.22,
+      "mean_fall": 0.01,
+      "mean_bypass": 0.0175,
+      "by_seed": [
+        {
+          "actual_seed": 45300,
+          "heights_m": [
+            0.1,
+            0.42,
+            0.1
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.6,
+          "clean_rate": 0.8167,
+          "over_rate": 0.5333,
+          "under_v4_local_rate": 0.2833,
+          "fast_under_finish_rate": 0.2,
+          "fast_under_all_slots_rate": 0.0667,
+          "fast_blue_finish_rate": 0.2,
+          "over_under_over_finish_rate": 0.6,
+          "fast_ovo_finish_rate": 0.2,
+          "per_hurdle_over_rates": [
+            0.99,
+            0.0,
+            0.61
+          ],
+          "per_hurdle_under_rates": [
+            0.0,
+            0.85,
+            0.0
+          ],
+          "per_hurdle_contact_rates": [
+            0.01,
+            0.14,
+            0.22
+          ],
+          "physical_bar_contact_rate": 0.1233,
+          "physical_post_contact_rate": 0.0,
+          "median_successful_under_speed_retention": 0.8858,
+          "mean_successful_under_cross_vx": 1.4713,
+          "successful_under_speed_sample_count": 60,
+          "speed_failure_breakdown": {
+            "clean_under_goal_count": 60,
+            "counts": {
+              "FAST_PASS": 20,
+              "NONFINITE": 0,
+              "ENTRY_BELOW_130": 0,
+              "CROSS_BELOW_140": 15,
+              "RET_BELOW_090": 25
+            },
+            "quantiles": {
+              "entry_vx": {
+                "p10": 1.5909,
+                "p50": 1.6696,
+                "p90": 1.7741
+              },
+              "cross_vx": {
+                "p10": 1.3566,
+                "p50": 1.4647,
+                "p90": 1.6253
+              },
+              "retention": {
+                "p10": 0.8026,
+                "p50": 0.8858,
+                "p90": 0.977
+              }
+            }
+          },
+          "exclusive_terminal_counts": {
+            "goal": 60,
+            "physical_fall": 1,
+            "bar_contact": 37,
+            "post_contact": 0,
+            "bypass": 1,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 1,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.6,
+            "physical_fall": 0.01,
+            "bar_contact": 0.37,
+            "post_contact": 0.0,
+            "bypass": 0.01,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.01,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          }
+        },
+        {
+          "actual_seed": 45400,
+          "heights_m": [
+            0.1,
+            0.42,
+            0.1
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.61,
+          "clean_rate": 0.8267,
+          "over_rate": 0.54,
+          "under_v4_local_rate": 0.2867,
+          "fast_under_finish_rate": 0.24,
+          "fast_under_all_slots_rate": 0.08,
+          "fast_blue_finish_rate": 0.24,
+          "over_under_over_finish_rate": 0.61,
+          "fast_ovo_finish_rate": 0.24,
+          "per_hurdle_over_rates": [
+            1.0,
+            0.0,
+            0.62
+          ],
+          "per_hurdle_under_rates": [
+            0.0,
+            0.86,
+            0.0
+          ],
+          "per_hurdle_contact_rates": [
+            0.0,
+            0.14,
+            0.22
+          ],
+          "physical_bar_contact_rate": 0.1167,
+          "physical_post_contact_rate": 0.0033,
+          "median_successful_under_speed_retention": 0.8745,
+          "mean_successful_under_cross_vx": 1.4802,
+          "successful_under_speed_sample_count": 61,
+          "speed_failure_breakdown": {
+            "clean_under_goal_count": 61,
+            "counts": {
+              "FAST_PASS": 24,
+              "NONFINITE": 0,
+              "ENTRY_BELOW_130": 0,
+              "CROSS_BELOW_140": 16,
+              "RET_BELOW_090": 21
+            },
+            "quantiles": {
+              "entry_vx": {
+                "p10": 1.5736,
+                "p50": 1.6747,
+                "p90": 1.8036
+              },
+              "cross_vx": {
+                "p10": 1.2993,
+                "p50": 1.4695,
+                "p90": 1.6857
+              },
+              "retention": {
+                "p10": 0.7913,
+                "p50": 0.8745,
+                "p90": 0.9856
+              }
+            }
+          },
+          "exclusive_terminal_counts": {
+            "goal": 61,
+            "physical_fall": 1,
+            "bar_contact": 35,
+            "post_contact": 1,
+            "bypass": 2,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 0,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.61,
+            "physical_fall": 0.01,
+            "bar_contact": 0.35,
+            "post_contact": 0.01,
+            "bypass": 0.02,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.0,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          }
+        },
+        {
+          "actual_seed": 45500,
+          "heights_m": [
+            0.1,
+            0.42,
+            0.1
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.57,
+          "clean_rate": 0.78,
+          "over_rate": 0.52,
+          "under_v4_local_rate": 0.26,
+          "fast_under_finish_rate": 0.2,
+          "fast_under_all_slots_rate": 0.0667,
+          "fast_blue_finish_rate": 0.2,
+          "over_under_over_finish_rate": 0.57,
+          "fast_ovo_finish_rate": 0.2,
+          "per_hurdle_over_rates": [
+            0.99,
+            0.0,
+            0.57
+          ],
+          "per_hurdle_under_rates": [
+            0.0,
+            0.78,
+            0.0
+          ],
+          "per_hurdle_contact_rates": [
+            0.01,
+            0.21,
+            0.17
+          ],
+          "physical_bar_contact_rate": 0.1267,
+          "physical_post_contact_rate": 0.0033,
+          "median_successful_under_speed_retention": 0.8688,
+          "mean_successful_under_cross_vx": 1.4515,
+          "successful_under_speed_sample_count": 57,
+          "speed_failure_breakdown": {
+            "clean_under_goal_count": 57,
+            "counts": {
+              "FAST_PASS": 20,
+              "NONFINITE": 0,
+              "ENTRY_BELOW_130": 0,
+              "CROSS_BELOW_140": 16,
+              "RET_BELOW_090": 21
+            },
+            "quantiles": {
+              "entry_vx": {
+                "p10": 1.5879,
+                "p50": 1.6912,
+                "p90": 1.7486
+              },
+              "cross_vx": {
+                "p10": 1.2471,
+                "p50": 1.4791,
+                "p90": 1.6333
+              },
+              "retention": {
+                "p10": 0.7431,
+                "p50": 0.8688,
+                "p90": 0.9808
+              }
+            }
+          },
+          "exclusive_terminal_counts": {
+            "goal": 57,
+            "physical_fall": 1,
+            "bar_contact": 38,
+            "post_contact": 1,
+            "bypass": 2,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 1,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.57,
+            "physical_fall": 0.01,
+            "bar_contact": 0.38,
+            "post_contact": 0.01,
+            "bypass": 0.02,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.01,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          }
+        },
+        {
+          "actual_seed": 45600,
+          "heights_m": [
+            0.1,
+            0.42,
+            0.1
+          ],
+          "num_episodes": 100,
+          "goal_rate": 0.67,
+          "clean_rate": 0.8567,
+          "over_rate": 0.5567,
+          "under_v4_local_rate": 0.3,
+          "fast_under_finish_rate": 0.24,
+          "fast_under_all_slots_rate": 0.08,
+          "fast_blue_finish_rate": 0.24,
+          "over_under_over_finish_rate": 0.67,
+          "fast_ovo_finish_rate": 0.24,
+          "per_hurdle_over_rates": [
+            1.0,
+            0.0,
+            0.67
+          ],
+          "per_hurdle_under_rates": [
+            0.0,
+            0.9,
+            0.0
+          ],
+          "per_hurdle_contact_rates": [
+            0.0,
+            0.1,
+            0.2
+          ],
+          "physical_bar_contact_rate": 0.1,
+          "physical_post_contact_rate": 0.0033,
+          "median_successful_under_speed_retention": 0.8793,
+          "mean_successful_under_cross_vx": 1.4696,
+          "successful_under_speed_sample_count": 67,
+          "speed_failure_breakdown": {
+            "clean_under_goal_count": 67,
+            "counts": {
+              "FAST_PASS": 24,
+              "NONFINITE": 0,
+              "ENTRY_BELOW_130": 0,
+              "CROSS_BELOW_140": 15,
+              "RET_BELOW_090": 28
+            },
+            "quantiles": {
+              "entry_vx": {
+                "p10": 1.5775,
+                "p50": 1.6845,
+                "p90": 1.7737
+              },
+              "cross_vx": {
+                "p10": 1.316,
+                "p50": 1.4775,
+                "p90": 1.6153
+              },
+              "retention": {
+                "p10": 0.777,
+                "p50": 0.8793,
+                "p90": 0.9701
+              }
+            }
+          },
+          "exclusive_terminal_counts": {
+            "goal": 67,
+            "physical_fall": 1,
+            "bar_contact": 29,
+            "post_contact": 1,
+            "bypass": 2,
+            "stall": 0,
+            "timeout": 0,
+            "missed_crossing": 0,
+            "invalid_finish": 0,
+            "out_of_lane": 0,
+            "other": 0
+          },
+          "exclusive_terminal_rates": {
+            "goal": 0.67,
+            "physical_fall": 0.01,
+            "bar_contact": 0.29,
+            "post_contact": 0.01,
+            "bypass": 0.02,
+            "stall": 0.0,
+            "timeout": 0.0,
+            "missed_crossing": 0.0,
+            "invalid_finish": 0.0,
+            "out_of_lane": 0.0,
+            "other": 0.0
+          }
+        }
+      ]
+    },
+    "Oracle": {
+      "num_episodes": 400,
+      "num_actions": 5,
+      "action_labels": [
+        "dx_1.20",
+        "dx_1.40",
+        "dx_1.60",
+        "dx_1.80",
+        "dx_2.00"
+      ],
+      "fixed_best_action": "dx_1.20",
+      "fixed_best": 0.6,
+      "oracle_ovo": 0.775,
+      "gain": 0.175,
+      "fixed_best_fast_action": "dx_1.20",
+      "fixed_best_fast_ovo": 0.225,
+      "oracle_fast_ovo": 0.295,
+      "gain_fast_ovo": 0.07,
+      "fixed_best_safe_action": "dx_1.20",
+      "fixed_best_safe_ovo": 0.6,
+      "oracle_safe_ovo": 0.775,
+      "gain_safe_ovo": 0.175,
+      "per_action": {
+        "dx_1.20": {
+          "ovo": 0.6,
+          "fast_ovo": 0.225,
+          "safe_ovo": 0.6,
+          "fall": 0.01
+        },
+        "dx_1.40": {
+          "ovo": 0.5925,
+          "fast_ovo": 0.2225,
+          "safe_ovo": 0.5925,
+          "fall": 0.0175
+        },
+        "dx_1.60": {
+          "ovo": 0.525,
+          "fast_ovo": 0.2,
+          "safe_ovo": 0.525,
+          "fall": 0.0225
+        },
+        "dx_1.80": {
+          "ovo": 0.5975,
+          "fast_ovo": 0.2175,
+          "safe_ovo": 0.5975,
+          "fall": 0.005
+        },
+        "dx_2.00": {
+          "ovo": 0.545,
+          "fast_ovo": 0.19,
+          "safe_ovo": 0.545,
+          "fall": 0.015
+        }
+      }
+    },
+    "r1a_minus_t0_ovo": 0.0425,
+    "r1a_minus_shuffled_ovo": 0.0275
+  }
+}
