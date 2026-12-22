@@ -1,8 +1,8 @@
 {
   "jump_checkpoint": "model_3450.pt",
   "jump_sha256": "3bcf33e765829f9a6dc6668616656b5b35748e8204309a1c5dc70efd968f959b",
-  "limbo_checkpoint": "model_730.pt",
-  "limbo_sha256": "2a632e434f4edce5e49415147f382a7b5cbb3a422e583831c14f7e4360abe6a5",
+  "limbo_checkpoint": "model_719.pt",
+  "limbo_sha256": "a4a5b9daf5a1932d4a23cc90eabb4f383d08fcbabf6f250f6569083f86ae0f6a",
   "max_abs_diff_gate0_jump": 0.0,
   "max_abs_diff_gate1_limbo": 0.0,
   "gate0_equivalent_1e_6": true,
