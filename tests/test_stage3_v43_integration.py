@@ -219,6 +219,27 @@ class TestStage3V43Integration(unittest.TestCase):
             update_main_json_logs(fake_repo, run_id, arts, remote="origin", dry_run=True)
             self.assertEqual(os.listdir(os.path.join(fake_repo, "reports", "audit_logs")), [])
 
+    def test_4_diagnose_v43_uses_auto_reset_false_and_preserves_nonzero_rates(self) -> None:
+        src_path = os.path.join(REPO_ROOT, "scripts", "diagnose_stage3_v43.py")
+        with open(src_path, "r", encoding="utf-8") as f:
+            src = f.read()
+        self.assertNotIn("auto_reset=True", src)
+        self.assertIn("auto_reset=False", src)
+        self.assertIn("d0_router_ablation", src)
+
+        # Verify evaluate_v43_condition yields strictly positive goal / fast_under / fast_ovo when auto_reset=False
+        env_single = _MockMixedEnv(num_envs=4, num_hurdles=1)
+        res_s = evaluate_v43_condition(env_single, _ConstPolicy(96, 0.0), [0.42], num_episodes=4, seed=38100)
+        self.assertGreater(res_s["goal_rate"], 0.0)
+        self.assertGreater(res_s["fast_under_finish_rate"], 0.0)
+
+        env_mix = _MockMixedEnv(num_envs=4, num_hurdles=3, succeed_ovo=True)
+        router = AutonomousExpertRouter(_ConstPolicy(92, 0.0), _ConstPolicy(96, 0.0), num_envs=4, device="cpu", dt=0.02)
+        res_m = evaluate_v43_condition(env_mix, router, [0.10, 0.42, 0.10], num_episodes=4, seed=38300, router_obj=router)
+        self.assertGreater(res_m["goal_rate"], 0.0)
+        self.assertGreater(res_m["over_under_over_finish_rate"], 0.0)
+        self.assertGreater(res_m["fast_ovo_finish_rate"], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

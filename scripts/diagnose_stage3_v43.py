@@ -516,7 +516,11 @@ def _find_ckpts(run_dir: str) -> List[str]:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Stage 3A-v4.3 Router R0.1 Sweep & L4 Compare + Mixed 3-Hurdle Eval.")
-    parser.add_argument("--mode", choices=["d0_router_sweep", "l4_compare_and_mixed"], required=True)
+    parser.add_argument(
+        "--mode",
+        choices=["d0_router_sweep", "d0_router_ablation", "l4_compare_and_mixed"],
+        required=True,
+    )
     parser.add_argument("--config", type=str, default="configs/stage3a_v43_l4f_fast_under_042.yaml")
     parser.add_argument("--jump-checkpoint", type=str, required=True)
     parser.add_argument("--limbo-checkpoint", type=str, required=True, help="Baseline L3C_model_719.pt")
@@ -555,12 +559,12 @@ def main() -> None:
         device=device,
         show_viewer=False,
         add_camera=False,
-        auto_reset=True,
+        auto_reset=False,
         randomize_reset=True,
     )
     jump_fn, _ = load_v4_policy(args.jump_checkpoint, cfg, 92, mixed_env.num_actions, device)
 
-    if args.mode == "d0_router_sweep":
+    if args.mode in ("d0_router_sweep", "d0_router_ablation"):
         limbo_719_fn, _ = load_v4_policy(args.limbo_checkpoint, cfg, 96, mixed_env.num_actions, device)
         sweep_results: List[Dict[str, Any]] = []
         best_preset: Dict[str, Any] = ROUTER_R01_SWEEP_PRESETS[0]
@@ -631,7 +635,7 @@ def main() -> None:
         device=device,
         show_viewer=False,
         add_camera=False,
-        auto_reset=True,
+        auto_reset=False,
         randomize_reset=True,
     )
 
