@@ -32,6 +32,11 @@ if "imageio" not in sys.modules:
     sys.modules["imageio"] = stub_iio
     sys.modules["imageio.v2"] = stub_iio_v2
 
+from scripts.build_submission_video import (  # noqa: E402
+    draw_replay_badge,
+    render_intro_slides,
+    render_tech_disclosure_slides,
+)
 from scripts.collect_final_race_trajectories import (  # noqa: E402
     DEFAULT_LANE_SPECS,
     load_trajectories_npz,
@@ -39,11 +44,17 @@ from scripts.collect_final_race_trajectories import (  # noqa: E402
     select_common_or_fallback_env,
 )
 from scripts.render_final_race import (  # noqa: E402
+    FINISH_HOLD_SECONDS,
     compute_dynamic_camera_pose,
     draw_final_race_hud,
+    format_dnf_label,
     lane_center_y,
+    load_arena_geometry_from_yaml,
     project_world_to_screen,
+    resolve_lane_mode_label,
+    resolve_tag_layout,
 )
+from scripts.verify_final_race import verify_final_race_bundle  # noqa: E402
 
 
 class TestFinalRacePipeline(unittest.TestCase):
@@ -73,12 +84,13 @@ class TestFinalRacePipeline(unittest.TestCase):
         has_bb = any(heights[i] >= 0.36 and heights[i + 1] >= 0.36 for i in range(9))
         self.assertTrue(has_rr and has_bb)
 
-        # Verify 6 lane specs & notebook flags
+        # Verify 6 lane specs & notebook flags (rerender-only v2 mode active)
         self.assertEqual(len(DEFAULT_LANE_SPECS), 6)
         with open(os.path.join(REPO_ROOT, "notebooks", "colab_runner.ipynb"), "r", encoding="utf-8") as f:
             nb = json.load(f)
         nb_text = "\n".join("".join(c.get("source", [])) for c in nb.get("cells", []))
-        self.assertIn("RUN_FINAL_RACE_PRODUCTION = True", nb_text)
+        self.assertIn("RUN_FINAL_RACE_RERENDER_ONLY = True", nb_text)
+        self.assertIn("RUN_FINAL_RACE_PRODUCTION = False", nb_text)
         self.assertIn("RUN_STAGE3A_V46_SUITE = False", nb_text)
         self.assertIn("AUTO_DISCONNECT = True", nb_text)
 
@@ -191,6 +203,148 @@ class TestFinalRacePipeline(unittest.TestCase):
         self.assertIsNone(sel_tt["shared_env_idx"])
         self.assertEqual(sel_tt["lane5_env_idx"], 1)
         self.assertEqual(sel_tt["lane6_env_idx"], 0)
+
+    def test_4_v2_camera_tag_deoverlap_labels_red_clock_slides_and_verifier(self) -> None:
+        # B39-01: Geometry matches YAML
+        geom = load_arena_geometry_from_yaml(os.path.join(REPO_ROOT, "configs", "stage_final_irregular_110m.yaml"))
+        self.assertAlmostEqual(geom["bar_width_m"], 1.40, places=4)
+        self.assertAlmostEqual(geom["bar_depth_m"], 0.025, places=4)
+        self.assertAlmostEqual(geom["bar_thickness_m"], 0.030, places=4)
+        self.assertAlmostEqual(geom["post_height_m"], 0.60, places=4)
+
+        # B39-02 / B39-03: Generation labels & ROOKIE DNF without H1
+        self.assertEqual(resolve_lane_mode_label(1, True, False, 0.0), "ROOKIE")
+        self.assertEqual(resolve_lane_mode_label(2, True, False, 0.0), "RUN")
+        self.assertEqual(resolve_lane_mode_label(3, True, False, 0.0), "JUMP")
+        self.assertEqual(resolve_lane_mode_label(5, True, False, 0.8), "LIMBO")
+        self.assertEqual(resolve_lane_mode_label(5, False, True, 0.0), "FIN")
+        self.assertEqual(resolve_lane_mode_label(1, False, False, 0.0), "DNF")
+        self.assertEqual(format_dnf_label("stall", 1, -0.484, first_hurdle_x=11.5), "DNF (STALL)")
+        self.assertEqual(format_dnf_label("bar_contact", 4, 37.668, first_hurdle_x=11.5), "DNF (H4 BAR)")
+
+        # B39-07: 4-stage camera switches to zoomed 2-runner chase once two_survivors_elapsed_s >= 1.5
+        p_wide, l_wide = compute_dynamic_camera_pose(t_s=20.0, lead_x=40.0, top2_mean_y=4.4, two_survivors_elapsed_s=0.5)
+        p_zoom, l_zoom = compute_dynamic_camera_pose(t_s=27.0, lead_x=40.0, top2_mean_y=4.4, two_survivors_elapsed_s=2.0)
+        self.assertLess(p_zoom[2], p_wide[2])  # Closer & lower z
+        self.assertAlmostEqual(float(l_zoom[1]), 4.4, places=3)  # Centered on top-2 midpoint
+
+        # B39-06: Tag de-overlapping eliminates AABB overlaps
+        raw = [
+            {"anchor_u": 640, "anchor_v": 360, "box_w": 150, "box_h": 22, "label": "A", "color_rgb": [255, 0, 0], "mode_label": "JUMP"},
+            {"anchor_u": 642, "anchor_v": 362, "box_w": 150, "box_h": 22, "label": "B", "color_rgb": [0, 255, 0], "mode_label": "LIMBO"},
+            {"anchor_u": 638, "anchor_v": 358, "box_w": 150, "box_h": 22, "label": "C", "color_rgb": [0, 0, 255], "mode_label": "RUN"},
+        ]
+        placed = resolve_tag_layout(raw, width=1280, height=720)
+        for i in range(len(placed)):
+            for j in range(i + 1, len(placed)):
+                a, b = placed[i], placed[j]
+                no_overlap = (a["x1"] <= b["x0"]) or (a["x0"] >= b["x1"]) or (a["y1"] <= b["y0"]) or (a["y0"] >= b["y1"])
+                self.assertTrue(no_overlap, f"Tags {i} and {j} still overlap: {a} vs {b}")
+
+        # B39-04 / B39-05: Red finish clock & 5s hold frames (250 frames @ 50fps) + final result banner
+        self.assertEqual(int(round(FINISH_HOLD_SECONDS * 50)), 250)
+        base = np.full((720, 1280, 3), 40, dtype=np.uint8)
+        cam_p, cam_l = compute_dynamic_camera_pose(70.5, 110.0, 4.4, 45.0)
+        f_white = draw_final_race_hud(base, [], cam_p, cam_l, 42.0, 70.0, 108.0, winner_finished=False)
+        f_red_banner = draw_final_race_hud(
+            base,
+            [],
+            cam_p,
+            cam_l,
+            42.0,
+            70.82,
+            110.0,
+            winner_finished=True,
+            show_final_banner=True,
+            final_banner_lines=["1st [5] OLD ACE 70.507 s", "2nd [6] NEXT GEN 70.821 s (+0.314 s)"],
+        )
+        # Top-right clock box has noticeably stronger red dominance when winner_finished=True
+        tr_w = f_white[:140, 880:, :].astype(np.int32)
+        tr_r = f_red_banner[:140, 880:, :].astype(np.int32)
+        red_excess_w = int(np.sum((tr_w[:, :, 0] - tr_w[:, :, 1]) > 100))
+        red_excess_r = int(np.sum((tr_r[:, :, 0] - tr_r[:, :, 1]) > 100))
+        self.assertGreater(red_excess_r, red_excess_w + 500)
+        # Bottom banner area modified
+        self.assertFalse(np.array_equal(f_red_banner[560:, 200:1080, :], f_white[560:, 200:1080, :]))
+
+        # Intro slides (16s), Tech & Disclosure slides (15s), and Replay badge
+        mock_manifest = {
+            "run_id": "stage_final_mock",
+            "mode": "shared_initial_seed_final",
+            "common_seed": 47012,
+            "dt": 0.02,
+            "course": {
+                "finish_line_x": 110.0,
+                "hurdle_positions_m": [11.5, 20.5, 27.0, 38.0, 44.5, 54.0, 64.5, 71.0, 81.5, 92.5],
+                "heights_m": [0.1, 0.46, 0.46, 0.1, 0.1, 0.46, 0.1, 0.46, 0.46, 0.1],
+            },
+            "lanes": [
+                {
+                    "lane_index": s["lane_index"],
+                    "tag": s["tag"],
+                    "color_name": s["color_name"],
+                    "color_rgb": s["color_rgb"],
+                    "generation": s["generation"],
+                    "finished": s["lane_index"] >= 5,
+                    "race_time_s": 70.507 if s["lane_index"] == 5 else (70.821 if s["lane_index"] == 6 else None),
+                    "per_hurdle_over": [h <= 0.16 for h in [0.1, 0.46, 0.46, 0.1, 0.1, 0.46, 0.1, 0.46, 0.46, 0.1]],
+                    "per_hurdle_under_local": [h >= 0.36 for h in [0.1, 0.46, 0.46, 0.1, 0.1, 0.46, 0.1, 0.46, 0.46, 0.1]],
+                    "per_hurdle_bar_contact": [False] * 10,
+                    "per_hurdle_post_contact": [False] * 10,
+                }
+                for s in DEFAULT_LANE_SPECS
+            ],
+        }
+        intro = render_intro_slides(mock_manifest, 1280, 720)
+        tech = render_tech_disclosure_slides(mock_manifest, 1280, 720)
+        self.assertAlmostEqual(sum(sec for _, sec, _ in intro), 16.0, places=3)
+        self.assertAlmostEqual(sum(sec for _, sec, _ in tech), 15.0, places=3)
+        for _, _, img in intro + tech:
+            self.assertEqual(img.shape, (720, 1280, 3))
+            self.assertEqual(img.dtype, np.uint8)
+        badged = draw_replay_badge(base, "RED 10cm OVER-JUMP")
+        self.assertEqual(badged.shape, (720, 1280, 3))
+        self.assertFalse(np.array_equal(badged[:70, :380, :], base[:70, :380, :]))
+
+        # Mock verify_final_race_bundle check (shared initial state + exact race_time_s recomputation)
+        with tempfile.TemporaryDirectory() as tmp:
+            # Build 6 lanes with identical t=0 state; lanes 5 & 6 linearly cross x=0 at t=0.5s and x=110 at t=71.007 / 71.321
+            trajs = []
+            for idx in range(6):
+                if idx == 4:
+                    xs = np.linspace(-0.45, 110.05, 3554, dtype=np.float32)
+                elif idx == 5:
+                    xs = np.linspace(-0.45, 110.05, 3570, dtype=np.float32)
+                else:
+                    xs = np.linspace(-0.45, 10.0, 200, dtype=np.float32)
+                n_f = len(xs)
+                bp = np.zeros((n_f, 3), dtype=np.float32)
+                bp[:, 0] = xs
+                bp[:, 2] = 0.42
+                bq = np.tile(np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32), (n_f, 1))
+                dq = np.zeros((n_f, 12), dtype=np.float32)
+                trajs.append({
+                    "base_pos": bp, "base_quat": bq, "dof_pos": dq,
+                    "vel_x": np.ones(n_f, dtype=np.float32), "gate": np.zeros(n_f, dtype=np.float32),
+                    "passed_count": np.zeros(n_f, dtype=np.int32),
+                })
+            # Set logged race_time_s to match linear trajectories
+            t5_s = 0.45 / (110.5 / 3553) * 0.02
+            t5_f = 110.45 / (110.5 / 3553) * 0.02
+            t6_s = 0.45 / (110.5 / 3569) * 0.02
+            t6_f = 110.45 / (110.5 / 3569) * 0.02
+            mock_manifest["lanes"][4]["race_time_s"] = round(t5_f - t5_s, 3)
+            mock_manifest["lanes"][5]["race_time_s"] = round(t6_f - t6_s, 3)
+            npz_p = os.path.join(tmp, "final_race_trajectories.npz")
+            man_p = os.path.join(tmp, "final_race_manifest.json")
+            save_trajectories_npz(npz_p, trajs)
+            with open(man_p, "w", encoding="utf-8") as f:
+                json.dump(mock_manifest, f)
+            vrep = verify_final_race_bundle(man_p, npz_p)
+            self.assertTrue(vrep["overall_pass"])
+            self.assertTrue(vrep["initial_state_parity"]["all_within_1e_6"])
+            self.assertTrue(vrep["race_time_all_within_1ms"])
+            self.assertEqual(len(vrep["trajectories_npz_sha256"]), 64)
 
 
 if __name__ == "__main__":
