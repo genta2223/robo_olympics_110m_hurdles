@@ -4,7 +4,7 @@
 
 **Physical AI 応用編 2 最終課題** — **Genesis** 物理エンジンと **RSL-RL PPO** を用いた Unitree Go2（12 DoF 4 脚ロボット）による **異種障害物 110m ハードル自律走破（赤 10cm 跳躍 / 青 46cm・42cm 高速リンボーくぐり）** および **6 世代進化決勝レース** の完全リポジトリです。
 
-- **提出用フル尺動画（1280×720 / 50fps / 2分05.4秒）**: `[YouTube URL 貼り付け位置]`
+- **提出用フル尺動画（1280×720 / 50fps）**: https://youtu.be/hC4MdmhHXuY
 - **最終提出レポート**: [final_submission/final_report.md](final_submission/final_report.md) / [final_submission/final_report.pdf](final_submission/final_report.pdf)
 
 ![Stage FINAL 6レーン不規則 110m 決勝 12コマキーフレーム](final_submission/assets/final_race_keyframes.png)
