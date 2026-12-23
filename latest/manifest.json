@@ -1,0 +1,43 @@
+{
+  "run_id": "stage_final_irregular_110m_20261222_183122",
+  "published_at_utc": "2026-12-23T06:52:58Z",
+  "branch": "audit-latest",
+  "total_size_bytes": 20993281,
+  "files": {
+    "final_race_110m.mp4": {
+      "source": "runs/stage_final_irregular_110m_20261222_183122/final_race_110m.mp4",
+      "size_bytes": 9774087,
+      "sha256": "4388f121a02b04bb6fd9f6d9cbd570e1fe92736f91994a1b2e155a2a67197206"
+    },
+    "final_race_keyframes.png": {
+      "source": "runs/stage_final_irregular_110m_20261222_183122/final_race_keyframes.png",
+      "size_bytes": 463988,
+      "sha256": "68c975c82a33e1fe3d282ee650ea483ba0560333cd94ee8ae44fd254c5c742a7"
+    },
+    "final_race_manifest.json": {
+      "source": "runs/stage_final_irregular_110m_20261222_183122/final_race_manifest.json",
+      "size_bytes": 11105,
+      "sha256": "f5d71cbc63669a9903857fd0a43c01fb164957780e815e50866c9f71cb51e68a"
+    },
+    "final_race_results.json": {
+      "source": "runs/stage_final_irregular_110m_20261222_183122/final_race_results.json",
+      "size_bytes": 4022,
+      "sha256": "3b0290c0169ea781e52486d58a33607f2287436f8c520acc39db5569d200c31e"
+    },
+    "final_submission_metadata.json": {
+      "source": "runs/stage_final_irregular_110m_20261222_183122/final_submission_metadata.json",
+      "size_bytes": 1062,
+      "sha256": "bd8a0fe76f720b5900dcafd6bdddd740f7aebf4e472e316f2532f6292a82e5ce"
+    },
+    "final_submission_video.mp4": {
+      "source": "runs/stage_final_irregular_110m_20261222_183122/final_submission_video.mp4",
+      "size_bytes": 10736624,
+      "sha256": "a29f96c0b75039ccf5c403e0eba2966654e4f7f2efebd1a91f4e148513614fe3"
+    },
+    "final_verification.json": {
+      "source": "runs/stage_final_irregular_110m_20261222_183122/final_verification.json",
+      "size_bytes": 2393,
+      "sha256": "0c6fea7abdc09b7c3502d3ca1fc79feb2d435454c937e0806776e480ea5d7c5d"
+    }
+  }
+}

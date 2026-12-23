@@ -1,0 +1,58 @@
+{
+  "run_id": "stage_final_irregular_110m_20261222_183122",
+  "output_video": "final_submission_video.mp4",
+  "resolution": [
+    1280,
+    720
+  ],
+  "fps": 50,
+  "total_frames": 6270,
+  "total_duration_s": 125.4,
+  "segments": [
+    {
+      "segment": "intro_title",
+      "frames": 250,
+      "seconds": 5.0
+    },
+    {
+      "segment": "intro_rules",
+      "frames": 250,
+      "seconds": 5.0
+    },
+    {
+      "segment": "intro_lineup",
+      "frames": 300,
+      "seconds": 6.0
+    },
+    {
+      "segment": "main_race_with_5s_hold",
+      "frames": 3820,
+      "seconds": 76.4
+    },
+    {
+      "segment": "replay_red_jump",
+      "frames": 320,
+      "seconds": 6.4
+    },
+    {
+      "segment": "replay_blue_limbo",
+      "frames": 320,
+      "seconds": 6.4
+    },
+    {
+      "segment": "replay_photo_finish",
+      "frames": 260,
+      "seconds": 5.2
+    },
+    {
+      "segment": "tech_summary",
+      "frames": 400,
+      "seconds": 8.0
+    },
+    {
+      "segment": "scientific_disclosure",
+      "frames": 350,
+      "seconds": 7.0
+    }
+  ]
+}
