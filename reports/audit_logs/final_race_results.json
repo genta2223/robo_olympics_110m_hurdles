@@ -1,6 +1,7 @@
 {
   "run_id": "stage_final_irregular_110m_20261222_183122",
   "stage": "stage_final_irregular_110m",
+  "render_version": "v2",
   "mode": "shared_initial_seed_final",
   "common_seed": 47012,
   "base_seed": 47012,
@@ -33,6 +34,12 @@
     ],
     "irregular_non_alternating": true
   },
+  "arena_geometry": {
+    "bar_width_m": 1.4,
+    "bar_depth_m": 0.025,
+    "bar_thickness_m": 0.03,
+    "post_height_m": 0.6
+  },
   "video_path": "/content/drive/MyDrive/PAI2_Hurdles/runs/stage_final_irregular_110m_20261222_183122/final_race_110m.mp4",
   "keyframes_path": "/content/drive/MyDrive/PAI2_Hurdles/runs/stage_final_irregular_110m_20261222_183122/final_race_keyframes.png",
   "resolution": [
@@ -40,20 +47,22 @@
     720
   ],
   "fps": 50,
-  "num_frames": 3570,
+  "race_frames": 3570,
+  "hold_frames": 250,
+  "num_frames": 3820,
   "keyframe_labels": [
     "t=0.00s (f=0)",
-    "t=5.92s (f=323)",
-    "t=12.38s (f=646)",
-    "t=18.84s (f=969)",
-    "t=25.30s (f=1292)",
-    "t=31.76s (f=1615)",
-    "t=38.22s (f=1938)",
-    "t=44.68s (f=2261)",
-    "t=51.14s (f=2584)",
-    "t=57.60s (f=2907)",
-    "t=64.06s (f=3230)",
-    "t=70.52s (f=3553)"
+    "t=6.30s (f=342)",
+    "t=13.14s (f=684)",
+    "t=20.36s (f=1045)",
+    "t=27.20s (f=1387)",
+    "t=34.04s (f=1729)",
+    "t=41.26s (f=2090)",
+    "t=48.10s (f=2432)",
+    "t=54.94s (f=2774)",
+    "t=62.16s (f=3135)",
+    "t=69.00s (f=3477)",
+    "t=70.84s (f=3569)"
   ],
   "standings": [
     {

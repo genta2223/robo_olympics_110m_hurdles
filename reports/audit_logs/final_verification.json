@@ -1,0 +1,86 @@
+{
+  "run_id": "stage_final_irregular_110m_20261222_183122",
+  "mode": "shared_initial_seed_final",
+  "common_seed": 47012,
+  "overall_pass": true,
+  "trajectories_npz": "final_race_trajectories.npz",
+  "trajectories_npz_sha256": "5c1523c1bd6f0e1901c24328518665bd07527ea1a2fc2a2c6c3fbcc2240be71d",
+  "initial_state_parity": {
+    "max_abs_diff_base_pos_0": 0.0,
+    "max_abs_diff_base_quat_0": 0.0,
+    "max_abs_diff_dof_pos_0": 0.0,
+    "all_within_1e_6": true
+  },
+  "all_finishers_clean_10_of_10": true,
+  "max_race_time_abs_err_s": 0.000467,
+  "race_time_all_within_1ms": true,
+  "results_json_consistent": true,
+  "lane_checks": [
+    {
+      "lane_index": 1,
+      "tag": "[1] ROOKIE",
+      "finished": false,
+      "clean_10_verified": false,
+      "logged_race_time_s": null,
+      "recomputed_race_time_s": null,
+      "race_time_abs_err_s": null,
+      "race_time_match_1ms": true,
+      "num_frames": 101
+    },
+    {
+      "lane_index": 2,
+      "tag": "[2] RUNNER",
+      "finished": false,
+      "clean_10_verified": false,
+      "logged_race_time_s": null,
+      "recomputed_race_time_s": null,
+      "race_time_abs_err_s": null,
+      "race_time_match_1ms": true,
+      "num_frames": 374
+    },
+    {
+      "lane_index": 3,
+      "tag": "[3] JUMPER",
+      "finished": false,
+      "clean_10_verified": false,
+      "logged_race_time_s": null,
+      "recomputed_race_time_s": null,
+      "race_time_abs_err_s": null,
+      "race_time_match_1ms": true,
+      "num_frames": 671
+    },
+    {
+      "lane_index": 4,
+      "tag": "[4] PIONEER",
+      "finished": false,
+      "clean_10_verified": false,
+      "logged_race_time_s": null,
+      "recomputed_race_time_s": null,
+      "race_time_abs_err_s": null,
+      "race_time_match_1ms": true,
+      "num_frames": 1214
+    },
+    {
+      "lane_index": 5,
+      "tag": "[5] OLD ACE",
+      "finished": true,
+      "clean_10_verified": true,
+      "logged_race_time_s": 70.507,
+      "recomputed_race_time_s": 70.506752,
+      "race_time_abs_err_s": 0.000248,
+      "race_time_match_1ms": true,
+      "num_frames": 3554
+    },
+    {
+      "lane_index": 6,
+      "tag": "[6] NEXT GEN",
+      "finished": true,
+      "clean_10_verified": true,
+      "logged_race_time_s": 70.821,
+      "recomputed_race_time_s": 70.820533,
+      "race_time_abs_err_s": 0.000467,
+      "race_time_match_1ms": true,
+      "num_frames": 3570
+    }
+  ]
+}
