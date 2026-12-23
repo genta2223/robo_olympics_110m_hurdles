@@ -40,8 +40,8 @@
     "bar_thickness_m": 0.03,
     "post_height_m": 0.6
   },
-  "video_path": "/content/drive/MyDrive/PAI2_Hurdles/runs/stage_final_irregular_110m_20261222_183122/final_race_110m.mp4",
-  "keyframes_path": "/content/drive/MyDrive/PAI2_Hurdles/runs/stage_final_irregular_110m_20261222_183122/final_race_keyframes.png",
+  "video_path": "final_race_110m.mp4",
+  "keyframes_path": "final_race_keyframes.png",
   "resolution": [
     1280,
     720

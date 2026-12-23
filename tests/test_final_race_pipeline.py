@@ -298,7 +298,9 @@ class TestFinalRacePipeline(unittest.TestCase):
         intro = render_intro_slides(mock_manifest, 1280, 720)
         tech = render_tech_disclosure_slides(mock_manifest, 1280, 720)
         self.assertAlmostEqual(sum(sec for _, sec, _ in intro), 16.0, places=3)
-        self.assertAlmostEqual(sum(sec for _, sec, _ in tech), 15.0, places=3)
+        self.assertEqual(len(tech), 3)
+        self.assertEqual([name for name, _, _ in tech], ["card_1_architecture", "card_2_benchmarks", "card_3_disclosure"])
+        self.assertAlmostEqual(sum(sec for _, sec, _ in tech), 25.0, places=3)
         for _, _, img in intro + tech:
             self.assertEqual(img.shape, (720, 1280, 3))
             self.assertEqual(img.dtype, np.uint8)
